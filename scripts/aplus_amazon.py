@@ -35,15 +35,29 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from marketplaces.amazon import api  # noqa: E402
 
-TAM = {"header": (970, 600), "overlay": (970, 300), "quatro": (220, 220)}
+TAM = {"header": (970, 600), "overlay": (970, 300), "quatro": (220, 220), "comparacao": (150, 300)}
 MODULO = {"header": "STANDARD_HEADER_IMAGE_TEXT", "overlay": "STANDARD_IMAGE_TEXT_OVERLAY",
-          "quatro": "STANDARD_FOUR_IMAGE_TEXT"}
+          "quatro": "STANDARD_FOUR_IMAGE_TEXT", "comparacao": "STANDARD_COMPARISON_TABLE"}
 
 
 def _jpeg(caminho, w, h) -> bytes:
     im = Image.open(caminho).convert("RGB")
     if im.size != (w, h):
-        im = im.resize((w, h), Image.LANCZOS)
+        # nunca esticar o produto: espaço vertical (tabela) = encaixa com margem branca; demais = recorte central
+        if h > w:
+            im.thumbnail((w, h), Image.LANCZOS)
+            tela = Image.new("RGB", (w, h), (255, 255, 255))
+            tela.paste(im, ((w - im.width) // 2, (h - im.height) // 2))
+            im = tela
+        else:
+            alvo = w / h
+            if im.width / im.height > alvo:
+                nw = int(im.height * alvo)
+                im = im.crop(((im.width - nw) // 2, 0, (im.width + nw) // 2, im.height))
+            else:
+                nh = int(im.width / alvo)
+                im = im.crop((0, (im.height - nh) // 2, im.width, (im.height + nh) // 2))
+            im = im.resize((w, h), Image.LANCZOS)
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=92)
     dados = buf.getvalue()
@@ -105,6 +119,17 @@ def montar(cfg) -> dict:
                 raise SystemExit("modulo 'quatro' precisa de exatamente 4 itens")
             lista.append({"contentModuleType": MODULO[tipo], "standardFourImageText": {
                 f"block{i + 1}": _bloco(conta, pasta, it, TAM[tipo]) for i, it in enumerate(m["itens"])}})
+        elif tipo == "comparacao":
+            # {"tipo": "comparacao", "linhas": ["Diâmetro", ...], "produtos": [{"img", "alt", "titulo", "asin",
+            #   "destaque": bool, "valores": ["22 cm", ...]}]}  (2 a 6 produtos; imagem 150x300)
+            cols = []
+            for i, p in enumerate(m["produtos"]):
+                b = _bloco(conta, pasta, {"img": p["img"], "alt": p.get("alt", "")}, TAM[tipo])
+                cols.append({"position": i + 1, "image": b["image"], "title": p["titulo"][:80], "asin": p["asin"],
+                             "highlight": bool(p.get("destaque")),
+                             "metrics": [{"position": j + 1, "value": v} for j, v in enumerate(p["valores"])]})
+            lista.append({"contentModuleType": MODULO[tipo], "standardComparisonTable": {
+                "productColumns": cols, "metricRowLabels": [{"position": j + 1, "value": v} for j, v in enumerate(m["linhas"])]}})
         else:
             raise SystemExit(f"tipo de modulo desconhecido: {tipo}")
     return {"name": cfg["nome"], "contentType": "EBC", "locale": "pt-BR", "contentModuleList": lista}

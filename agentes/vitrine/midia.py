@@ -144,7 +144,8 @@ def gerar(asin: str, nome: str, prompt: str, capa: bool = False, referencias: li
         if not os.listdir(origem):
             baixar_origem(asin)
         refs = sorted(os.path.join(origem, f) for f in os.listdir(origem))[:4]
-    instrucao = (prompt.strip() + "\n\nGere UMA imagem com a ferramenta de geração de imagem (quadrada, a maior disponível). "
+    instrucao = (prompt.strip() + "\n\nGere UMA imagem com a ferramenta de geração de imagem (no formato pedido acima; "
+                 "se nenhum foi pedido, quadrada; sempre a maior resolução disponível). "
                  "As imagens anexas são o PRODUTO REAL: mantenha fidelidade total (forma, cor, proporção, detalhes). "
                  "No fim, responda só com o caminho completo do arquivo gerado.")
     cmd = ["codex", "exec", "-C", pasta, "--skip-git-repo-check", "--sandbox", "workspace-write", "--image", ",".join(refs)]
