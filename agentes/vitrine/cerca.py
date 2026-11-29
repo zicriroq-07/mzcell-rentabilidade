@@ -99,13 +99,15 @@ def checar_listing(mandato: dict, sku: str, patches: list, preco_atual: float = 
                 checar_preco(produto, v, preco_atual, mandato.get("limite_variacao_preco_dia", 0.15))
         if attr == "main_product_image_locator":
             # 25/11: uma capa gerada pelo Codex saiu com produto diferente do real. A capa só pode vir da FOTO REAL,
-            # recortada/limpa pelo comando capa-da-foto (arquivos capa_real_*).
+            # recortada/limpa pelo comando capa-da-foto (arquivos capa_real_*). 28/11: também a capa ambientada
+            # (capa_amb_*), que é a mesma foto real colada numa cena sem produto (comando capa-ambientada).
             if p.get("op") == "delete":
                 raise Recusa("apagar a imagem principal não é permitido")
             for v in p.get("value") or []:
-                if "/capa_real_" not in str(v.get("media_location", "")):
-                    raise Recusa("a imagem principal só pode ser a foto real limpa (comando capa-da-foto, arquivo "
-                                 "capa_real_*); capa gerada por IA não é permitida")
+                loc = str(v.get("media_location", ""))
+                if "/capa_real_" not in loc and "/capa_amb_" not in loc:
+                    raise Recusa("a imagem principal só pode ser a foto real limpa (capa_real_*) ou a foto real "
+                                 "ambientada (capa_amb_*); capa gerada por IA não é permitida")
     return produto
 
 

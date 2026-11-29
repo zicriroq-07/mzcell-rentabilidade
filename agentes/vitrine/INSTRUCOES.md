@@ -72,6 +72,21 @@ pode ficar pela metade: se o tempo acabar, você é chamado de novo para continu
     círculo `cx,cy,r`. Cuidado: retângulo grande come pedaço do produto (no teste, `0,0,480,470` cortou a borda do
     cesto); para o detalhe redondo use círculo (na Fruteira A: `--apagar 247,225,225`) e confira se o produto ficou inteiro.
   - Se nenhuma foto real servir para capa, **não troque a capa**: escreva a proposta em notas.md e peça foto ao Zicri.
+  - **CAPA AMBIENTADA quando a branca não traz visita (ordem do Zicri, 28/11):** se a capa de fundo branco está no ar há
+    ≥ 3 dias e o anúncio segue sem visita — CTR do Ads < 0,35% com ≥ 1.000 impressões, ou < 1 sessão/dia nos últimos 7
+    dias —, refaça a capa **ambientada, sem texto**, como a do Kit 2 Tapetes (B0F4F1X9CT) na Amazon 2 e as capas do Meli:
+    o produto numa cena real de uso (mesa de jantar, bancada de cozinha, luz natural), ocupando ~75–80% do quadro.
+    Ambientada NÃO é texto, selo, montagem ou infográfico. Passos:
+    1. Gere a CENA vazia com o Codex: `imagem <ASIN> cena_<nome> <prompt.txt>` (nome começando com `cena_`: vai sem
+       referência e sem produto). Descreva superfície, ângulo (~30° de cima, igual ao da foto real), luz e cores que
+       combinem com o produto; centro da mesa livre.
+    2. Monte: `capa-ambientada <ASIN> <nome> capa_real_<x>.png cena_<nome>.png [--ocupacao 0.78] [--base 0.9]`. O
+       produto é o recorte da foto real (pixels intactos). Confira com Read: produto inteiro, sem halo branco, escala
+       crível, sombra no lugar; se ficar ruim, ajuste `--ocupacao/--base` ou gere outra cena (até 3 por dia).
+    3. Publique e aplique em `main_product_image_locator` em TODOS os SKUs do ASIN; a capa branca anterior vai para
+       `other_product_image_locator_1`. A cerca só aceita capa `capa_real_*` ou `capa_amb_*`.
+    4. Registre em notas.md e no e-mail do dia (antes/depois). Julgue após 3 dias; se a Amazon suprimir a imagem,
+       volte a capa branca na hora e avise.
   - O Codex só faz imagem **secundária** e, ainda assim, o produto tem de ser idêntico ao das fotos reais.
   - Exemplo do que foi feito: `capa_real_v1.png` da Fruteira A = `origem/atual_1.jpg` sem o círculo do canto (aplicada
     nos 2 SKUs em 25/11 às 17h55, pelo Claude da sessão a pedido do Zicri).
@@ -123,7 +138,7 @@ que está quase certa (mandando a geração anterior como `--ref` e pedindo só 
 gerar do zero.
 - Mudou o anúncio? Espere 2–3 dias antes de julgar o pacote. Mudar tudo junto impede saber qual item funcionou, e o Zicri
   aceitou isso (26/11): o que vale é o resultado do conjunto. Preço continua a no máximo 1 mudança por SKU por dia, e capa
-  continua só da foto real.
+  continua só da foto real (branca ou ambientada).
 
 ## Formato das ações (exemplos)
 
