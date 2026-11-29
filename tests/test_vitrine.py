@@ -166,5 +166,44 @@ class RelatorioDuplicado(unittest.TestCase):
         self.assertIsNone(A._id_duplicado(A.ErroAds(400, "bad request")))
 
 
+class ReposicaoFull(unittest.TestCase):
+    def foto(self, estoque, v7, v30, vel, un_ads=0, dias=0, transito=0):
+        return {"estoque_fba": {"disponivel": estoque - transito, "em_transito": transito, "estoque_valido": estoque},
+                "vendas": {"vendido_7d": v7, "vendido_30d": v30, "velocidade": vel},
+                "ads_desde_inicio": {"un_ads": un_ads, "por_dia": {f"d{i}": {} for i in range(dias)}}}
+
+    def test_fruteira_a_de_hoje_precisa_repor(self):
+        from agentes.vitrine.vitrine import previsao_reposicao
+        x = previsao_reposicao(self.foto(12, 3, 4, 0.251, un_ads=3, dias=4))
+        self.assertTrue(x["precisa"])
+        self.assertEqual(x["velocidade"], 0.75)               # a média desde o Ads vence o padrão subestimado
+        self.assertEqual(x["qtd"], 11)                        # 0,75 x (10 + 20) - 12 = 10,5 -> 11
+        self.assertFalse(x["urgente"])                        # 16 dias > 10 de prazo
+
+    def test_estoque_folgado_nao_avisa(self):
+        from agentes.vitrine.vitrine import previsao_reposicao
+        x = previsao_reposicao(self.foto(24, 1, 1, 0.077, un_ads=1, dias=4))
+        self.assertFalse(x["precisa"])
+        self.assertEqual(x["qtd"], 0)
+
+    def test_urgente_quando_acaba_antes_de_um_envio_chegar(self):
+        from agentes.vitrine.vitrine import previsao_reposicao
+        x = previsao_reposicao(self.foto(5, 7, 10, 0.9))
+        self.assertTrue(x["precisa"] and x["urgente"])
+
+    def test_sem_venda_nao_divide_por_zero(self):
+        from agentes.vitrine.vitrine import previsao_reposicao
+        x = previsao_reposicao(self.foto(12, 0, 0, 0.0))
+        self.assertFalse(x["precisa"])
+        self.assertIsNone(x["cobertura_dias"])
+
+    def test_em_transito_conta_como_estoque(self):
+        from agentes.vitrine.vitrine import previsao_reposicao
+        sem = previsao_reposicao(self.foto(12, 7, 7, 1.0))
+        com = previsao_reposicao(self.foto(40, 7, 7, 1.0, transito=28))
+        self.assertTrue(sem["precisa"])
+        self.assertFalse(com["precisa"])
+
+
 if __name__ == "__main__":
     unittest.main()

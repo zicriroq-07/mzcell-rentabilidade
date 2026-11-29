@@ -8,6 +8,7 @@ MZ App
   python -m agentes.vitrine.vitrine pausar "<motivo>"                     pausa todas as campanhas do Vitrine
   python -m agentes.vitrine.vitrine margem                                piso, preço atual e MC por TACoS
   python -m agentes.vitrine.vitrine pedir-envio <ASIN> <qtd> "<motivo>"   pede envio ao FBA por e-mail (não envia nada à Amazon)
+  python -m agentes.vitrine.vitrine reposicao [--enviar]                  previsão de reposição do Full (e-mail ao Zicri só se precisar repor)
   python -m agentes.vitrine.vitrine relatorio [--enviar]                  resumo do dia (e-mail aos destinatários do mandato)
   python -m agentes.vitrine.vitrine baixar-imagens <ASIN>                 imagens atuais do catálogo → dados/midia/<ASIN>/origem
   python -m agentes.vitrine.vitrine imagem <ASIN> <nome> <prompt.txt> [--capa] [--ref origem/x.jpg]...   gera 1 imagem com o Codex (dados/midia/<ASIN>/<nome>.png)
@@ -18,6 +19,7 @@ MZ App
 """
 
 import json
+import math
 import os
 import smtplib
 import sys
@@ -111,6 +113,90 @@ def cmd_pedir_envio(asin: str, qtd: int, motivo: str) -> int:
     return 0 if ok else 2
 
 
+# ─── Reposição do Full (pedido do Zicri, 29/11/2026) ─────────────────────────────────────────────────────────
+PRAZO_REPOR_DIAS = 10     # coleta + trânsito + recebimento de um envio ao FBA
+META_COBERTURA_DIAS = 20  # dias de venda que o estoque deve cobrir depois que o envio chegar (padrão do Full)
+FOLGA_DIAS = 7            # avisa quando a cobertura cai abaixo de prazo + folga
+
+
+def previsao_reposicao(r: dict, prazo: int = PRAZO_REPOR_DIAS, meta: int = META_COBERTURA_DIAS, folga: int = FOLGA_DIAS) -> dict:
+    """Sem IA e sem rede: lê a foto do produto e diz se é hora de repor o FBA.
+    Velocidade = a MAIOR entre (a) padrão 7d 40% + 30d 60%, (b) últimos 7 dias, (c) média desde o início do Ads; com anúncio em
+    arrancada o padrão subestima, e faltar estoque custa mais caro do que sobrar. Estoque = disponível + em trânsito."""
+    est = r.get("estoque_fba") or {}
+    total = est.get("estoque_valido")
+    if total is None:
+        total = (est.get("disponivel") or 0) + (est.get("em_transito") or 0)
+    total = int(total or 0)
+    v, a = r.get("vendas") or {}, r.get("ads_desde_inicio") or {}
+    dias_ads = len(a.get("por_dia") or {})
+    cand = {"padrão (7d 40% + 30d 60%)": float(v.get("velocidade") or 0),
+            "últimos 7 dias": float(v.get("vendido_7d") or 0) / 7,
+            "média desde o início do Ads": (float(a.get("un_ads") or 0) / dias_ads) if dias_ads else 0.0}
+    base = max(cand, key=cand.get)
+    vel = cand[base]
+    out = {"estoque": total, "em_transito": int(est.get("em_transito") or 0), "velocidade": round(vel, 2), "base": base,
+           "prazo": prazo, "meta": meta, "cobertura_dias": None, "precisa": False, "urgente": False, "qtd": 0}
+    if vel <= 0:
+        return out
+    cob = total / vel
+    out["cobertura_dias"] = round(cob, 1)
+    out["precisa"] = cob <= prazo + folga
+    out["urgente"] = cob <= prazo
+    out["qtd"] = max(0, math.ceil(vel * (prazo + meta) - total)) if out["precisa"] else 0
+    return out
+
+
+def _texto_reposicao(m: dict, foto: dict) -> tuple:
+    cfg = m.get("reposicao") or {}
+    linhas, algum = [], False
+    for p in m["produtos"]:
+        r = (foto.get("produtos") or {}).get(p["asin"])
+        if not r:
+            linhas.append(f"{p['nome']}: sem dados na última coleta.")
+            continue
+        x = previsao_reposicao(r, int(cfg.get("prazo_dias", PRAZO_REPOR_DIAS)), int(cfg.get("meta_dias", META_COBERTURA_DIAS)),
+                               int(cfg.get("folga_dias", FOLGA_DIAS)))
+        algum = algum or x["precisa"]
+        cob = "sem venda recente" if x["cobertura_dias"] is None else f"{x['cobertura_dias']:.0f} dias de cobertura".replace(".", ",")
+        sit = ("REPOR JÁ" if x["urgente"] else "REPOR") if x["precisa"] else "ok"
+        linhas.append(f"{p['nome']} ({p['asin']}, SKU {p.get('sku_fba')}): {sit}")
+        linhas.append(f"  FBA {x['estoque']} un (em trânsito {x['em_transito']}) | venda {x['velocidade']:.2f}/dia".replace(".", ",", 1)
+                      + f" [base: {x['base']}] | {cob}")
+        if x["precisa"]:
+            linhas.append(f"  Enviar ~{x['qtd']} un: cobre {x['prazo']} dias até chegar + {x['meta']} dias depois.")
+    return "\n".join(linhas), algum
+
+
+def cmd_reposicao(enviar: bool) -> int:
+    """Imprime a previsão. Com --enviar: e-mail ao Zicri SÓ se algum produto precisar repor (no máximo 1 por dia)."""
+    m = carregar_mandato()
+    foto = (ler_estado().get("foto") or {})
+    texto, precisa = _texto_reposicao(m, foto)
+    print(texto)
+    if not (enviar and precisa):
+        return 0
+    marca = os.path.join(os.path.dirname(escrita.DIARIO), "reposicao_aviso.txt")
+    try:
+        ultimo = open(marca, encoding="utf-8").read().strip()
+    except OSError:
+        ultimo = ""
+    if ultimo == hoje().isoformat():
+        print("aviso de reposição já enviado hoje")
+        return 0
+    corpo = ("Vitrine: reposição do Full (Amazon 2).\n\n" + texto +
+             "\n\nO Vitrine não cria o envio: quem confere o estoque no Bling e cria o envio é a equipe. "
+             "Cálculo: estoque FBA (disponível + em trânsito) ÷ venda por dia; avisa quando a cobertura fica abaixo de "
+             f"{PRAZO_REPOR_DIAS + FOLGA_DIAS} dias ({PRAZO_REPOR_DIAS} de prazo de reposição + {FOLGA_DIAS} de folga).")
+    ok = enviar_email(m["destinatarios"], "Vitrine: precisa repor o Full", corpo)
+    if ok:
+        with open(marca, "w", encoding="utf-8") as f:
+            f.write(hoje().isoformat())
+    registrar({"tipo": "reposicao", "resultado": {"email": ok}, "motivo": texto[:400]})
+    print("aviso enviado" if ok else "aviso NÃO enviado")
+    return 0 if ok else 2
+
+
 def montar_relatorio() -> str:
     m = carregar_mandato()
     est = ler_estado()
@@ -153,6 +239,10 @@ def montar_relatorio() -> str:
             L.append(f"      por quê: {x['motivo']}")
         if x.get("esperado"):
             L.append(f"      espero: {x['esperado']}")
+    try:
+        L += ["", "Reposição do Full:", *("  " + x for x in _texto_reposicao(m, foto)[0].split("\n"))]
+    except Exception as e:
+        L += ["", f"Reposição do Full: não calculei ({type(e).__name__})"]
     if foto.get("erros"):
         L += ["", "Falhas na coleta: " + "; ".join(foto["erros"])]
     L += ["", "Para parar tudo: criar o arquivo agentes\\vitrine\\PARAR (o vigia pausa as campanhas na próxima passada)."]
@@ -232,6 +322,8 @@ def main(argv: list) -> int:
                                 "resumo": argv[2][:2000]}, ensure_ascii=False) + "\n")
         print(f"rodada {argv[1]} concluída")
         return 0
+    if cmd == "reposicao":
+        return cmd_reposicao("--enviar" in argv)
     if cmd == "relatorio":
         texto = montar_relatorio()
         print(texto)

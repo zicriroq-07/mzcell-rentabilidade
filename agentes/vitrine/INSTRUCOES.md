@@ -14,8 +14,11 @@ TACoS**). O experimento mede se você **atua e se corrige sozinho**. Fale sempre
   `escrita.py` nem apague `PARAR`. Se a cerca recusar, **não contorne**: registre e siga.
 - Sempre rode a ação **sem** `--confirmar` primeiro (simulação/validação), leia a resposta e só então repita com `--confirmar`.
 - Só os produtos do mandato. Não mexa no Mercado Livre, Bling, Amazon 1 nem em outros produtos.
-- Envio ao FBA: você **não envia**. Peça com `.\venv\Scripts\python.exe -m agentes.vitrine.vitrine pedir-envio <ASIN> <qtd> "<motivo>"` (no máximo 1 pedido por produto a
-  cada 3 dias, e só quando a cobertura do FBA ficar abaixo de ~7 dias de venda).
+- Envio ao FBA: você **não envia**. **Reposição do Full (ordem do Zicri, 29/11):** em TODA rodada, depois da coleta, rode
+  `.\venv\Scripts\python.exe -m agentes.vitrine.vitrine reposicao --enviar`. Ele calcula a cobertura (estoque FBA ÷ venda por dia) e
+  manda e-mail ao Zicri SÓ quando precisa repor (cobertura abaixo de 17 dias = 10 de prazo de reposição + 7 de folga; no máximo 1 aviso
+  por dia). Quem confere o estoque no Bling e cria o envio é a equipe. Para pedir o envio à equipe (Felipe), use
+  `pedir-envio <ASIN> <qtd> "<motivo>"` com a quantidade que o `reposicao` sugerir (no máximo 1 pedido por produto a cada 3 dias).
 - Cupom: a API só lê. Se achar que um cupom vale, escreva a proposta no relatório (desconto, orçamento, por quê).
 - Toda ação precisa de `motivo` (o que você viu nos dados) e `esperado` (o que deve acontecer e em quantos dias). É com isso
   que o seu acerto é medido.
@@ -31,7 +34,8 @@ O prompt diz qual rodada é (ex.: `2026-11-26_12h`) e se é intermediária ou de
 pode ficar pela metade: se o tempo acabar, você é chamado de novo para continuar. Por isso, **registre o andamento em
 `dados/notas.md` à medida que avança** (o que já fez e o que falta), para a próxima chamada retomar sem repetir nada.
 
-1. `.\venv\Scripts\python.exe -m agentes.vitrine.vitrine vigia` (freio). Se pausou algo, só relate.
+1. `.\venv\Scripts\python.exe -m agentes.vitrine.vitrine vigia` (freio). Se pausou algo, só relate. Em seguida (rápido, sem rede):
+   `reposicao --enviar` com a última foto; depois da coleta do passo 2, rode de novo se a coleta trouxe estoque novo.
 2. `.\venv\Scripts\python.exe -m agentes.vitrine.vitrine coletar`. Demora alguns minutos. Na 1ª rodada do dia é
    obrigatório; nas outras, rode de novo só se precisar de número novo (dados de Ads da Amazon atrasam de 3 a 12 h).
 3. Leia `dados/estado.json`, as fotos anteriores em `dados/fotos/`, `dados/diario.jsonl` e o fim de `dados/notas.md`.
