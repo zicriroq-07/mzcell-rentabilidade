@@ -99,8 +99,8 @@ def checar_listing(mandato: dict, sku: str, patches: list, preco_atual: float = 
                 checar_preco(produto, v, preco_atual, mandato.get("limite_variacao_preco_dia", 0.15))
         if attr == "main_product_image_locator":
             # 25/11: uma capa gerada pelo Codex saiu com produto diferente do real. A capa só pode vir da FOTO REAL,
-            # recortada/limpa pelo comando capa-da-foto (arquivos capa_real_*). 28/11: também a capa ambientada
-            # (capa_amb_*), que é a mesma foto real colada numa cena sem produto (comando capa-ambientada).
+            # recortada/limpa pelo comando capa-da-foto (arquivos capa_real_*). 29/11: também a capa ambientada
+            # (capa_amb_*): gerada pelo Codex com as fotos reais do produto e APROVADA pelo Zicri (aprovar-capa-amb).
             if p.get("op") == "delete":
                 raise Recusa("apagar a imagem principal não é permitido")
             for v in p.get("value") or []:

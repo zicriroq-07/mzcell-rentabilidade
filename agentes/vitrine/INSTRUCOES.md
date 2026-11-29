@@ -72,21 +72,27 @@ pode ficar pela metade: se o tempo acabar, você é chamado de novo para continu
     círculo `cx,cy,r`. Cuidado: retângulo grande come pedaço do produto (no teste, `0,0,480,470` cortou a borda do
     cesto); para o detalhe redondo use círculo (na Fruteira A: `--apagar 247,225,225`) e confira se o produto ficou inteiro.
   - Se nenhuma foto real servir para capa, **não troque a capa**: escreva a proposta em notas.md e peça foto ao Zicri.
-  - **CAPA AMBIENTADA quando a branca não traz visita (ordem do Zicri, 28/11):** se a capa de fundo branco está no ar há
-    ≥ 3 dias e o anúncio segue sem visita — CTR do Ads < 0,35% com ≥ 1.000 impressões, ou < 1 sessão/dia nos últimos 7
-    dias —, refaça a capa **ambientada, sem texto**, como a do Kit 2 Tapetes (B0F4F1X9CT) na Amazon 2 e as capas do Meli:
-    o produto numa cena real de uso (mesa de jantar, bancada de cozinha, luz natural), ocupando ~75–80% do quadro.
-    Ambientada NÃO é texto, selo, montagem ou infográfico. Passos:
-    1. Gere a CENA vazia com o Codex: `imagem <ASIN> cena_<nome> <prompt.txt>` (nome começando com `cena_`: vai sem
-       referência e sem produto). Descreva superfície, ângulo (~30° de cima, igual ao da foto real), luz e cores que
-       combinem com o produto; centro da mesa livre.
-    2. Monte: `capa-ambientada <ASIN> <nome> capa_real_<x>.png cena_<nome>.png [--ocupacao 0.78] [--base 0.9]`. O
-       produto é o recorte da foto real (pixels intactos). Confira com Read: produto inteiro, sem halo branco, escala
-       crível, sombra no lugar; se ficar ruim, ajuste `--ocupacao/--base` ou gere outra cena (até 3 por dia).
-    3. Publique e aplique em `main_product_image_locator` em TODOS os SKUs do ASIN; a capa branca anterior vai para
+  - **CAPA AMBIENTADA quando a branca não traz visita (ordem do Zicri, 28–29/11):** se a capa de fundo branco está no ar
+    há ≥ 3 dias e o anúncio segue sem visita — CTR do Ads < 0,35% com ≥ 1.000 impressões, ou < 1 sessão/dia nos últimos
+    7 dias —, proponha uma capa **ambientada**. Ambientada = **a fruteira CHEIA DE FRUTAS frescas sobre uma mesa ou
+    bancada real** (cozinha/sala clara desfocada ao fundo, luz natural), produto INTEIRO ocupando ~75% do quadro, ângulo
+    3/4 levemente de cima, sem texto/selo/montagem — como o Kit 2 Tapetes (B0F4F1X9CT) da Amazon 2 e as capas do Meli.
+    Você é o diretor de arte: o Zicri não deveria ter de explicar o que vende. Pense na miniatura na busca "fruteira de
+    mesa": cheia, colorida, apetitosa, maior que as vizinhas.
+    - **Quem gera é o CODEX**, nunca colagem ou montagem por código (reprovado pelo Zicri em 29/11: "muito ruim").
+    - **Cada produto tem a sua capa.** A e B são produtos diferentes: use só as fotos reais DESTE ASIN como `--ref` e
+      uma cena diferente da do outro produto (outra superfície, outras frutas, outra luz). Nunca reaproveite capa/cena.
+      Os 2 SKUs do mesmo ASIN (FBA e DBA) são o mesmo produto e recebem a mesma capa.
+    1. Escreva `dados/midia/<ASIN>/amb_<v>_prompt.txt` (modelo aprovado de formato: `B0F1RJMXT2/amb_v1_prompt.txt`):
+       produto traço por traço olhando a foto real + cena + enquadramento + proibições.
+    2. `imagem <ASIN> amb_<v> <prompt> --ref origem/atual_MAIN.jpg --ref <foto real com frutas, se houver>`.
+    3. Confira (Read) lado a lado com a foto real: formato, aro, direção e número aproximado de arames, base, pés,
+       proporção. Diferença de desenho → peça a correção ao Codex mandando a geração como `--ref` (até 3 por dia).
+    4. **Prévia ao Zicri** no e-mail do dia (antes/depois) e espere a resposta "aprovado". Sem aprovação, não publique.
+    5. Aprovado: `aprovar-capa-amb <ASIN> amb_<v>.png --aprovado "Zicri, e-mail de dd/mm"` → `capa_amb_<v>.png`;
+       `publicar-imagem` e aplique em `main_product_image_locator` nos SKUs do ASIN; a capa branca vai para
        `other_product_image_locator_1`. A cerca só aceita capa `capa_real_*` ou `capa_amb_*`.
-    4. Registre em notas.md e no e-mail do dia (antes/depois). Julgue após 3 dias; se a Amazon suprimir a imagem,
-       volte a capa branca na hora e avise.
+    6. Julgue após 3 dias (CTR, sessões). Se a Amazon suprimir a imagem, volte a capa branca na hora e avise.
   - O Codex só faz imagem **secundária** e, ainda assim, o produto tem de ser idêntico ao das fotos reais.
   - Exemplo do que foi feito: `capa_real_v1.png` da Fruteira A = `origem/atual_1.jpg` sem o círculo do canto (aplicada
     nos 2 SKUs em 25/11 às 17h55, pelo Claude da sessão a pedido do Zicri).

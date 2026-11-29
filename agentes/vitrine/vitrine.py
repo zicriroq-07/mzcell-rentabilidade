@@ -12,7 +12,7 @@ MZ App
   python -m agentes.vitrine.vitrine baixar-imagens <ASIN>                 imagens atuais do catálogo → dados/midia/<ASIN>/origem
   python -m agentes.vitrine.vitrine imagem <ASIN> <nome> <prompt.txt> [--capa] [--ref origem/x.jpg]...   gera 1 imagem com o Codex (dados/midia/<ASIN>/<nome>.png)
   python -m agentes.vitrine.vitrine capa-da-foto <ASIN> <nome> <foto> [--apagar x0,y0,x1,y1]...   capa a partir da FOTO REAL (capa_real_<nome>.png)
-  python -m agentes.vitrine.vitrine capa-ambientada <ASIN> <nome> <capa_real_x.png> <cena_x.png> [--ocupacao 0.78] [--base 0.9]   foto real sobre cena sem produto (capa_amb_<nome>.png)
+  python -m agentes.vitrine.vitrine aprovar-capa-amb <ASIN> <amb_x.png> --aprovado "Zicri, e-mail de dd/mm"   capa ambientada do Codex vira capa_amb_x.png (só após aprovação do Zicri)
   python -m agentes.vitrine.vitrine publicar-imagem <ASIN> <arquivo>      publica em URL pública (ramo midia-amazon) e devolve a URL
   python -m agentes.vitrine.vitrine concluir <rodada> "<resumo>"          marca a rodada como terminada (senão ela é retomada)
 """
@@ -194,14 +194,14 @@ def main(argv: list) -> int:
         return 0
     if cmd == "pedir-envio":
         return cmd_pedir_envio(argv[1], int(argv[2]), argv[3])
-    if cmd in ("imagem", "publicar-imagem", "baixar-imagens", "capa-da-foto", "capa-ambientada"):
+    if cmd in ("imagem", "publicar-imagem", "baixar-imagens", "capa-da-foto", "aprovar-capa-amb"):
         from agentes.vitrine import midia
         try:
             if cmd == "baixar-imagens":
                 r = midia.baixar_origem(argv[1])
-            elif cmd == "capa-ambientada":  # capa-ambientada <ASIN> <nome> <capa_real_x.png> <cena_x.png> [--ocupacao 0.78] [--base 0.9]
-                op = {a[2:]: float(argv[i + 1]) for i, a in enumerate(argv) if a in ("--ocupacao", "--base") and i + 1 < len(argv)}
-                r = midia.capa_ambientada(argv[1], argv[2], argv[3], argv[4], **op)
+            elif cmd == "aprovar-capa-amb":  # aprovar-capa-amb <ASIN> <amb_x.png> --aprovado "Zicri, e-mail de dd/mm"
+                quem = next((argv[i + 1] for i, a in enumerate(argv) if a == "--aprovado" and i + 1 < len(argv)), "")
+                r = midia.aprovar_capa_amb(argv[1], argv[2], quem)
             elif cmd == "capa-da-foto":    # capa-da-foto <ASIN> <nome> <foto> [--apagar x0,y0,x1,y1]...
                 apagar = [argv[i + 1].split(",") for i, a in enumerate(argv) if a == "--apagar" and i + 1 < len(argv)]
                 r = midia.capa_da_foto(argv[1], argv[2], argv[3], apagar)

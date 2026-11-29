@@ -113,47 +113,21 @@ def capa_da_foto(asin: str, nome: str, foto: str, apagar: list = None, ocupacao:
     return destino
 
 
-def capa_ambientada(asin: str, nome: str, capa_real: str, cena: str, ocupacao: float = 0.78, base: float = 0.9) -> str:
-    """Capa AMBIENTADA (pedido do Zicri 28/11, modelo: Kit 2 Tapetes B0F4F1X9CT na Amazon 2): o produto é o recorte da
-    FOTO REAL (capa_real_*, pixels intactos) colado sobre uma CENA sem produto (cena_*: mesa, bancada; pode ser gerada
-    pelo Codex porque não mostra o produto). Sem texto. `ocupacao` = maior lado do produto / lado do quadro;
-    `base` = altura (0–1) onde fica o pé do produto. Sombra de contato suave por baixo. Sai capa_amb_<nome>.png 1500x1500."""
-    if not re.fullmatch(r"[A-Za-z0-9_\-]{1,30}", nome):
-        raise cerca.Recusa("nome: só letras, números, _ e - (até 30)")
-    real = _dentro(asin, capa_real)
-    if not os.path.basename(real).startswith("capa_real_"):
-        raise cerca.Recusa("o produto tem de vir da foto real limpa (arquivo capa_real_*, comando capa-da-foto)")
-    fundo = _dentro(asin, cena)
-    if not os.path.basename(fundo).startswith("cena_"):
-        raise cerca.Recusa("a cena tem de ser um arquivo cena_* (fundo SEM o produto)")
-    from PIL import ImageChops, ImageFilter
-    prod = Image.open(real).convert("RGB")
-    # máscara: tudo que não é branco puro do fundo da capa_real é produto; fecha furos pequenos e suaviza a borda
-    dif = ImageChops.difference(prod, Image.new("RGB", prod.size, (255, 255, 255))).convert("L")
-    mascara = dif.point(lambda v: 255 if v > 12 else 0).filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
-    caixa = mascara.getbbox()
-    if not caixa:
-        raise cerca.Recusa("não há produto na capa_real")
-    prod, mascara = prod.crop(caixa), mascara.crop(caixa).filter(ImageFilter.GaussianBlur(0.8))
-    L = 1500
-    tela = Image.open(fundo).convert("RGB")
-    lado = min(tela.size)                                   # recorte quadrado central da cena
-    tela = tela.crop(((tela.width - lado) // 2, (tela.height - lado) // 2,
-                      (tela.width + lado) // 2, (tela.height + lado) // 2)).resize((L, L), Image.LANCZOS)
-    esc = ocupacao * L / max(prod.size)
-    prod = prod.resize((max(1, int(prod.width * esc)), max(1, int(prod.height * esc))), Image.LANCZOS)
-    mascara = mascara.resize(prod.size, Image.LANCZOS)
-    x = (L - prod.width) // 2
-    y = max(0, min(L - prod.height, int(base * L) - prod.height))
-    sombra = Image.new("L", (L, L), 0)
-    from PIL import ImageDraw
-    ImageDraw.Draw(sombra).ellipse((x + prod.width * 0.08, y + prod.height * 0.94,
-                                    x + prod.width * 0.92, y + prod.height * 1.04), fill=110)
-    sombra = sombra.filter(ImageFilter.GaussianBlur(L * 0.015))
-    tela = Image.composite(Image.new("RGB", (L, L), (40, 34, 28)), tela, sombra)
-    tela.paste(prod, (x, y), mascara)
-    destino = os.path.join(_pasta(asin), f"capa_amb_{nome}.png")
-    tela.save(destino)
+def aprovar_capa_amb(asin: str, arquivo: str, quem: str) -> str:
+    """Capa AMBIENTADA (regra do Zicri 28-29/11): a fruteira CHEIA DE FRUTAS sobre mesa/bancada real, gerada pelo CODEX
+    a partir das fotos reais DESTE produto (arquivo amb_*). Só vira capa depois que o Zicri aprova a prévia: este comando
+    copia amb_<x>.png para capa_amb_<x>.png (o único nome de capa gerada que a cerca aceita) e anota quem aprovou.
+    Cada produto tem a sua: nunca reaproveitar a capa/cena de outro ASIN."""
+    origem = _dentro(asin, arquivo)
+    nome = os.path.basename(origem)
+    if not nome.startswith("amb_") or not nome.endswith(".png"):
+        raise cerca.Recusa("a capa ambientada sai de um arquivo amb_*.png gerado pelo Codex para ESTE ASIN")
+    if not re.search(r"(?i)zicri", quem or ""):
+        raise cerca.Recusa("capa ambientada só com aprovação do Zicri (informe --aprovado \"Zicri, e-mail de dd/mm\")")
+    destino = os.path.join(_pasta(asin), "capa_" + nome)
+    shutil.copyfile(origem, destino)
+    with open(os.path.join(_pasta(asin), "aprovacoes.txt"), "a", encoding="utf-8") as f:
+        f.write(f"{time.strftime('%Y-%m-%d %H:%M')} {os.path.basename(destino)} aprovado por: {quem}\n")
     return destino
 
 
@@ -164,28 +138,16 @@ def gerar(asin: str, nome: str, prompt: str, capa: bool = False, referencias: li
     if not re.fullmatch(r"[A-Za-z0-9_\-]{1,40}", nome):
         raise cerca.Recusa("nome da imagem: só letras, números, _ e - (até 40)")
     pasta = _pasta(asin)
-    if nome.lower().startswith("cena_"):                    # fundo para a capa ambientada: SEM produto e sem referência
-        instrucao = (prompt.strip() + "\n\nGere UMA imagem com a ferramenta de geração de imagem (quadrada, a maior "
-                     "disponível). É só o CENÁRIO vazio: não coloque nenhuma fruteira, cesto, tigela ou produto no centro; "
-                     "deixe o centro da superfície livre e bem iluminado. Sem texto, sem logo, sem pessoas. "
-                     "No fim, responda só com o caminho completo do arquivo gerado.")
-        refs = []
-    else:
-        refs = None
-    if refs is None:
-        refs = [_dentro(asin, r) for r in (referencias or [])]
-    if not refs and not nome.lower().startswith("cena_"):
+    refs = [_dentro(asin, r) for r in (referencias or [])]
+    if not refs:
         origem = os.path.join(pasta, "origem")
         if not os.listdir(origem):
             baixar_origem(asin)
         refs = sorted(os.path.join(origem, f) for f in os.listdir(origem))[:4]
-    if not nome.lower().startswith("cena_"):
-        instrucao = (prompt.strip() + "\n\nGere UMA imagem com a ferramenta de geração de imagem (quadrada, a maior disponível). "
-                     "As imagens anexas são o PRODUTO REAL: mantenha fidelidade total (forma, cor, proporção, detalhes). "
-                     "No fim, responda só com o caminho completo do arquivo gerado.")
-    cmd = ["codex", "exec", "-C", pasta, "--skip-git-repo-check", "--sandbox", "workspace-write"]
-    if refs:
-        cmd += ["--image", ",".join(refs)]
+    instrucao = (prompt.strip() + "\n\nGere UMA imagem com a ferramenta de geração de imagem (quadrada, a maior disponível). "
+                 "As imagens anexas são o PRODUTO REAL: mantenha fidelidade total (forma, cor, proporção, detalhes). "
+                 "No fim, responda só com o caminho completo do arquivo gerado.")
+    cmd = ["codex", "exec", "-C", pasta, "--skip-git-repo-check", "--sandbox", "workspace-write", "--image", ",".join(refs)]
     r = subprocess.run(cmd, input=instrucao, capture_output=True, text=True, encoding="utf-8", errors="replace",
                        timeout=900, shell=(os.name == "nt"))
     saida = (r.stdout or "") + "\n" + (r.stderr or "")
