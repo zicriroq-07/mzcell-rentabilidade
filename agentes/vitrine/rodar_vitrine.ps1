@@ -7,7 +7,8 @@
 # -Modo vigia  : só o freio, sem IA (PARAR, teto de gasto, fim do mandato). A cada 2 horas.
 # ("diario" continua aceito como sinônimo de "rodada", para tarefas antigas.)
 # -Extra       : rodada fora de hora, já (id yyyy-MM-dd_HHhMMextra), sem esperar o próximo horário.
-param([ValidateSet("rodada", "diario", "vigia")][string]$Modo = "rodada", [int]$Tentativas = 4, [switch]$Extra)
+param([ValidateSet("rodada", "diario", "vigia")][string]$Modo = "rodada", [int]$Tentativas = 4, [switch]$Extra, [switch]$Simular)
+# -Simular : roda so a coleta leve e o porteiro e diz se a IA seria chamada; nao conclui rodada, nao manda e-mail, nao chama a IA.
 
 $raiz = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 Set-Location $raiz
@@ -38,7 +39,7 @@ $fechamento = ($h -eq 20)
 if ($Extra) { $rodada = $agora.ToString("yyyy-MM-dd_HH") + "h" + $agora.ToString("mm") + "extra"; $fechamento = $false }
 
 $feitas = Join-Path $dados "rodadas_feitas.txt"
-if ((Test-Path $feitas) -and ((Get-Content $feitas) -contains $rodada)) { exit 0 }
+if (-not $Simular -and (Test-Path $feitas) -and ((Get-Content $feitas) -contains $rodada)) { exit 0 }
 & $py -m agentes.vitrine.vitrine ativo | Out-Null
 if ($LASTEXITCODE -ne 0) { & $py -m agentes.vitrine.vitrine vigia 2>&1 | ParaLog; exit 0 }   # fora da janela: só o freio
 if (Test-Path (Join-Path $PSScriptRoot "PARAR")) { Log "PARAR presente: rodada não feita"; & $py -m agentes.vitrine.vitrine vigia 2>&1 | ParaLog; exit 0 }
@@ -48,6 +49,11 @@ $outro = Get-CimInstance Win32_Process -Filter "Name like 'claude%' or Name like
     Where-Object { $_.CommandLine -like "*Você é o agente Vitrine*" -or $_.CommandLine -like "*agente Vitrine*" }
 if ($outro) { Log "rodada $rodada adiada: outra rodada do Vitrine ainda está rodando (PID $($outro[0].ProcessId))"; exit 0 }
 
+function Concluida-Resumo {   # o resumo do dia por e-mail saiu hoje?
+    $resumo = Join-Path $dados "resumo_enviado.txt"
+    return (Test-Path $resumo) -and ((Get-Content $resumo -Raw).Trim() -eq $dia.ToString("yyyy-MM-dd"))
+}
+
 function Concluida {
     $arq = Join-Path $dados "rodadas.jsonl"
     $ok = (Test-Path $arq) -and (Select-String -Path $arq -SimpleMatch ('"rodada": "' + $rodada + '"') -Quiet)
@@ -56,6 +62,31 @@ function Concluida {
         $ok = (Test-Path $resumo) -and ((Get-Content $resumo -Raw).Trim() -eq $dia.ToString("yyyy-MM-dd"))
     }
     return $ok
+}
+
+# ECONOMIA DE IA (ordem do Zicri, 29/11): a 1a rodada do dia (08h, com dados novos de Ads) e a -Extra sempre chamam a IA.
+# As demais (12h, 16h, 20h) so chamam a IA se houver novidade, pendencia ou acao recusada desde a ultima rodada com IA.
+# Sem motivo: coleta leve (codigo), reposicao, e no fechamento o relatorio por e-mail, tudo sem IA. Se a coleta leve falhar
+# ou o e-mail do fechamento nao sair, cai no caminho normal (IA).
+$precisaIA = $true
+if ($h -ne 8 -and -not $Extra) {
+    & $py -m agentes.vitrine.vitrine coletar-leve 2>&1 | ParaLog
+    if ($LASTEXITCODE -eq 0) {
+        $porteiro = & $py -m agentes.vitrine.vitrine porteiro $h 2>&1
+        $precisaIA = ($LASTEXITCODE -eq 0)
+        $porteiro | ParaLog
+    } else { Log "coleta leve falhou: chama a IA por seguranca" }
+}
+if ($Simular) { Write-Output ("SIMULACAO rodada=$rodada fechamento=$fechamento chamaria_a_IA=$precisaIA"); exit 0 }
+if (-not $precisaIA) {
+    Log "rodada $rodada : sem novidade, feita por codigo (sem IA)"
+    & $py -m agentes.vitrine.vitrine reposicao --enviar 2>&1 | ParaLog
+    if ($fechamento) { & $py -m agentes.vitrine.vitrine relatorio --enviar 2>&1 | ParaLog }
+    if (-not $fechamento -or (Concluida-Resumo)) {
+        & $py -m agentes.vitrine.vitrine concluir-sem-ia $rodada "sem novidade: rodada feita por codigo (porteiro)" 2>&1 | ParaLog
+        if (Concluida) { Add-Content -Path $feitas -Value $rodada -Encoding utf8; Log "rodada $rodada concluida sem IA"; exit 0 }
+    }
+    Log "rodada $rodada : fechamento sem IA nao completou (e-mail?), segue para a IA"
 }
 
 # --restricted ignora as permissões gerais do projeto: só vale a lista abaixo (testado em 25/11: criar arquivo fora de

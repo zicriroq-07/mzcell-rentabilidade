@@ -205,5 +205,53 @@ class ReposicaoFull(unittest.TestCase):
         self.assertFalse(com["precisa"])
 
 
+class PorteiroDeIA(unittest.TestCase):
+    def foto(self, v7=3, fba=11, problemas=None, preco=35.99, camp="ENABLED", gasto=50.0, erros=None, dias=("a", "b")):
+        return {"gasto_acumulado": gasto, "erros": erros or [], "campanhas": [{"campaignId": 1, "estado": camp, "orcamento": 12.0}],
+                "produtos": {"X": {"vendas": {"vendido_7d": v7, "vendido_30d": 4}, "estoque_fba": {"disponivel": fba, "em_transito": 0},
+                                   "anuncios": {"S": {"preco": preco, "problemas": problemas or []}},
+                                   "ads_desde_inicio": {"por_dia": {d: {} for d in dias}}}}}
+
+    def motivos(self, atual, antes, pend=(), hora=12, alertas=()):
+        from agentes.vitrine.vitrine import decidir_ia, metricas
+        return decidir_ia(metricas(atual), metricas(antes) if antes is not None else None, list(pend), hora, "2026-11-30", list(alertas))
+
+    def test_sem_mudanca_dispensa_a_ia(self):
+        self.assertEqual(self.motivos(self.foto(), self.foto()), [])
+
+    def test_sem_referencia_chama_a_ia(self):
+        self.assertTrue(self.motivos(self.foto(), None))
+
+    def test_venda_nova_chama_a_ia(self):
+        self.assertTrue(any("vendas 7d" in m for m in self.motivos(self.foto(v7=4), self.foto())))
+
+    def test_estoque_problema_preco_campanha_e_ads_novo_chamam(self):
+        for atual in (self.foto(fba=10), self.foto(problemas=[{"code": "100581"}]), self.foto(preco=37.9),
+                      self.foto(camp="PAUSED"), self.foto(dias=("a", "b", "c"))):
+            self.assertTrue(self.motivos(atual, self.foto()), atual)
+
+    def test_gasto_pequeno_nao_chama_mas_salto_chama(self):
+        self.assertEqual(self.motivos(self.foto(gasto=55.0), self.foto(gasto=50.0)), [])
+        self.assertTrue(self.motivos(self.foto(gasto=61.0), self.foto(gasto=50.0)))
+
+    def test_pendencia_so_acorda_na_hora(self):
+        pend = [{"id": 1, "texto": "conferir título", "hora": 16, "dia": None, "feito": False}]
+        self.assertEqual(self.motivos(self.foto(), self.foto(), pend, hora=12), [])
+        self.assertTrue(self.motivos(self.foto(), self.foto(), pend, hora=16))
+        pend[0]["feito"] = True
+        self.assertEqual(self.motivos(self.foto(), self.foto(), pend, hora=16), [])
+
+    def test_pendencia_de_outro_dia_espera(self):
+        pend = [{"id": 2, "texto": "julgar pacote", "hora": None, "dia": "2026-12-02", "feito": False}]
+        self.assertEqual(self.motivos(self.foto(), self.foto(), pend), [])
+
+    def test_acao_recusada_chama_a_ia(self):
+        self.assertTrue(self.motivos(self.foto(), self.foto(), alertas=["ajustar_palavras X: erro"]))
+
+    def test_erro_novo_na_coleta_chama_mas_o_mesmo_erro_nao_repete(self):
+        self.assertTrue(self.motivos(self.foto(erros=["vendas X: 429"]), self.foto()))
+        self.assertEqual(self.motivos(self.foto(erros=["vendas X: 429"]), self.foto(erros=["vendas X: 429"])), [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -30,6 +30,11 @@ TACoS**). O experimento mede se você **atua e se corrige sozinho**. Fale sempre
 
 ## Rodadas: 4 por dia (08h, 12h, 16h, 20h)
 
+**Porteiro (29/11):** o agendador só chama você na 1ª rodada do dia (08h, com Ads novo) e na `-Extra`. Nas de 12h/16h/20h ele faz a
+coleta leve por código e só chama você se houver **novidade** (vendas, estoque FBA, problema de anúncio, preço, campanha, dia novo
+de Ads, gasto de Ads +R$ 10), **pendência** com hora vencida ou **ação recusada/com erro**. Sem motivo, a rodada é feita sem IA
+(reposição e, às 20h, o relatório por e-mail saem por código). Quando você for chamado fora das 08h, o `contexto` diz o motivo.
+
 O prompt diz qual rodada é (ex.: `2026-11-26_12h`) e se é intermediária ou de **fechamento** (20h). Uma rodada não
 pode ficar pela metade: se o tempo acabar, você é chamado de novo para continuar. Por isso, **registre o andamento em
 `dados/notas.md` à medida que avança** (o que já fez e o que falta), para a próxima chamada retomar sem repetir nada.
@@ -38,7 +43,10 @@ pode ficar pela metade: se o tempo acabar, você é chamado de novo para continu
    `reposicao --enviar` com a última foto; depois da coleta do passo 2, rode de novo se a coleta trouxe estoque novo.
 2. `.\venv\Scripts\python.exe -m agentes.vitrine.vitrine coletar`. Demora alguns minutos. Na 1ª rodada do dia é
    obrigatório; nas outras, rode de novo só se precisar de número novo (dados de Ads da Amazon atrasam de 3 a 12 h).
-3. Leia `dados/estado.json`, as fotos anteriores em `dados/fotos/`, `dados/diario.jsonl` e o fim de `dados/notas.md`.
+3. Rode `.\venv\Scripts\python.exe -m agentes.vitrine.vitrine contexto`: números atuais, **o que mudou desde a última rodada com IA**,
+   últimas ações do diário e o fim das notas, em ~2 mil tokens. **Não leia `notas.md`, `diario.jsonl` nem `estado.json` inteiros**
+   (juntos são ~60 mil tokens por rodada): se faltar um detalhe (termos de busca, uma ação antiga), use Grep ou Read com offset/limit
+   só no trecho. **Economia de tokens é regra do Zicri (29/11):** faça só o que os dados pedem, sem reler o que já sabe.
 4. **Autocorreção primeiro:** para cada ação anterior cujo prazo do `esperado` venceu, compare com o que aconteceu:
    acertou / errou / inconclusivo, e o que muda. Se errou duas vezes na mesma linha, mude de linha.
 5. **Termine o que ficou aberto** (ex.: imagem que falhou na conferência, ação recusada que dá para refazer certo), depois
@@ -51,6 +59,9 @@ pode ficar pela metade: se o tempo acabar, você é chamado de novo para continu
    própria rodada, com nova coleta se preciso. Só fica para a próxima o que depende do tempo (prazo do `esperado`, dado
    de Ads que a Amazon ainda não publicou).
 6. Anote em `dados/notas.md`: rodada, o que fez, avaliação e o que fica para a próxima rodada (só o que depende do tempo).
+   Se algo precisa ser feito em um horário (ex.: conferir o título às 16h, julgar o pacote em 02/12), registre
+   `pendente "<o que fazer>" --hora 16 [--dia aaaa-mm-dd]`: é isso que **acorda a IA** nas rodadas sem novidade. Ao cumprir:
+   `pendente-feito <id>`. Notas em texto livre NÃO acordam ninguém.
 7. Só no **fechamento (20h)**: `.\venv\Scripts\python.exe -m agentes.vitrine.vitrine relatorio --enviar` (um e-mail por dia).
 8. Por último, sempre: `.\venv\Scripts\python.exe -m agentes.vitrine.vitrine concluir <rodada> "<resumo curto>"`. Sem isso a
    rodada é considerada interrompida e você é chamado de novo.

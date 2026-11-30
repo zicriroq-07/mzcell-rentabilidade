@@ -90,11 +90,8 @@ def _termos(conta, ids_vitrine, de, ate):
     return sorted(sel, key=lambda l: -float(l.get("cost") or 0))[:80]
 
 
-def coletar(com_ads: bool = True, com_trafego: bool = True) -> dict:
-    m = carregar_mandato()
-    conta, sid = m["conta"], api.conta_cfg(m["conta"])["seller_id"]
-    d0, ontem = m["inicio"], (hoje() - timedelta(days=1)).isoformat()
-    base_de = (hoje() - timedelta(days=30)).isoformat()
+def _basico(m: dict, conta: str, sid: str) -> dict:
+    """O que muda durante o dia e é barato de ler: anúncios (status, problemas, preço), Buy Box, estoque FBA e vendas."""
     estoque = {e["asin"]: e for e in api.estoque_fba(conta)}
     foto = {"data": hoje().isoformat(), "produtos": {}, "erros": []}
     for p in m["produtos"]:
@@ -113,6 +110,37 @@ def coletar(com_ads: bool = True, com_trafego: bool = True) -> dict:
         preco = next((a.get("preco") for s, a in r["anuncios"].items() if s.endswith("FBA") and a.get("preco")), None)
         if preco:
             r["margem_preco_atual"] = cerca.margem(p, preco)
+    return foto
+
+
+def coletar_leve() -> dict:
+    """Coleta barata (sem relatórios de Ads e tráfego, que demoram): atualiza anúncios, estoque, Buy Box e vendas na última foto
+    e MANTÉM campanhas, termos, Ads e tráfego da última coleta completa. Usada pelo porteiro, sem IA."""
+    m = carregar_mandato()
+    conta, sid = m["conta"], api.conta_cfg(m["conta"])["seller_id"]
+    est = ler_estado()
+    antes = est.get("foto") or {}
+    if not antes.get("produtos"):
+        return coletar()                       # nada para mesclar: faz a completa
+    novo = _basico(m, conta, sid)
+    for asin, r in novo["produtos"].items():
+        antes["produtos"].setdefault(asin, {}).update(r)      # sobrescreve só o básico; mantém trafego_30d e ads_desde_inicio
+    antes["erros"] = [e for e in antes.get("erros", []) if e.startswith(("ads", "trafego"))] + novo["erros"]
+    antes["leve_em"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    est["foto"] = antes
+    gravar_estado(est)
+    os.makedirs(FOTOS, exist_ok=True)
+    with open(os.path.join(FOTOS, antes.get("data", hoje().isoformat()) + ".json"), "w", encoding="utf-8") as f:
+        json.dump(antes, f, ensure_ascii=False, indent=1)
+    return antes
+
+
+def coletar(com_ads: bool = True, com_trafego: bool = True) -> dict:
+    m = carregar_mandato()
+    conta, sid = m["conta"], api.conta_cfg(m["conta"])["seller_id"]
+    d0, ontem = m["inicio"], (hoje() - timedelta(days=1)).isoformat()
+    base_de = (hoje() - timedelta(days=30)).isoformat()
+    foto = _basico(m, conta, sid)
     asins = {p["asin"] for p in m["produtos"]}
     if com_trafego:
         try:

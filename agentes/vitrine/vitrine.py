@@ -8,6 +8,10 @@ MZ App
   python -m agentes.vitrine.vitrine pausar "<motivo>"                     pausa todas as campanhas do Vitrine
   python -m agentes.vitrine.vitrine margem                                piso, preço atual e MC por TACoS
   python -m agentes.vitrine.vitrine pedir-envio <ASIN> <qtd> "<motivo>"   pede envio ao FBA por e-mail (não envia nada à Amazon)
+  python -m agentes.vitrine.vitrine contexto                              resumo COMPACTO do estado (leia isto em vez dos arquivos grandes)
+  python -m agentes.vitrine.vitrine coletar-leve                          atualiza anúncios, estoque, Buy Box e vendas (sem Ads/tráfego), sem IA
+  python -m agentes.vitrine.vitrine porteiro <hora>                       0 = há motivo para chamar a IA; 1 = rodada sem IA
+  python -m agentes.vitrine.vitrine pendente "<texto>" [--hora 16] [--dia aaaa-mm-dd] | pendente-feito <id> | pendente-lista
   python -m agentes.vitrine.vitrine reposicao [--enviar]                  previsão de reposição do Full (e-mail ao Zicri só se precisar repor)
   python -m agentes.vitrine.vitrine relatorio [--enviar]                  resumo do dia (e-mail aos destinatários do mandato)
   python -m agentes.vitrine.vitrine baixar-imagens <ASIN>                 imagens atuais do catálogo → dados/midia/<ASIN>/origem
@@ -197,6 +201,154 @@ def cmd_reposicao(enviar: bool) -> int:
     return 0 if ok else 2
 
 
+# ─── Economia de IA (pedido do Zicri, 29/11/2026): porteiro, pendências e contexto compacto ───────────────────
+# Regra: a IA só é chamada quando há o que decidir. Coleta, relatório, reposição e vigia são código puro (zero token).
+DADOS = os.path.dirname(escrita.DIARIO)
+SNAPSHOT = os.path.join(DADOS, "ultima_rodada_ia.json")
+PENDENCIAS = os.path.join(DADOS, "pendencias.json")
+SALTO_GASTO = 10.0        # R$ de gasto novo de Ads desde a última rodada com IA que acorda a IA
+
+
+def _ler_json(caminho, padrao):
+    try:
+        with open(caminho, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return padrao
+
+
+def metricas(foto: dict) -> dict:
+    """Resumo pequeno da foto, para comparar uma rodada com a outra sem IA."""
+    out = {"gasto": float(foto.get("gasto_acumulado") or 0), "erros": sorted(foto.get("erros") or []),
+           "campanhas": {}, "produtos": {}}
+    for c in foto.get("campanhas") or []:
+        out["campanhas"][str(c.get("campaignId"))] = [c.get("estado"), c.get("orcamento")]
+    for asin, r in (foto.get("produtos") or {}).items():
+        v, e = r.get("vendas") or {}, r.get("estoque_fba") or {}
+        an = r.get("anuncios") or {}
+        out["produtos"][asin] = {
+            "v7": v.get("vendido_7d"), "v30": v.get("vendido_30d"), "fba": e.get("disponivel"), "transito": e.get("em_transito"),
+            "problemas": sorted({f"{s}:{x.get('code')}" for s, a in an.items() for x in a.get("problemas") or []}),
+            "precos": {s: a.get("preco") for s, a in an.items()},
+            "ads_dias": sorted(((r.get("ads_desde_inicio") or {}).get("por_dia") or {}).keys())}
+    return out
+
+
+def decidir_ia(atual: dict, antes: dict, pendencias: list, hora: int, hoje_iso: str, alertas: list) -> list:
+    """Lista de motivos para chamar a IA. Vazia = rodada sem IA. Função pura (testada)."""
+    if not antes:
+        return ["ainda não há rodada anterior com IA para comparar"]
+    mot = []
+    for asin, p in (atual.get("produtos") or {}).items():
+        q = (antes.get("produtos") or {}).get(asin) or {}
+        for chave, rotulo in (("v7", "vendas 7d"), ("v30", "vendas 30d"), ("fba", "estoque FBA"), ("transito", "estoque em trânsito"),
+                              ("problemas", "problemas do anúncio"), ("precos", "preço"), ("ads_dias", "dia novo de Ads")):
+            if p.get(chave) != q.get(chave):
+                mot.append(f"{asin}: {rotulo} mudou ({q.get(chave)} → {p.get(chave)})")
+    if atual.get("campanhas") != antes.get("campanhas"):
+        mot.append("campanha mudou de estado ou orçamento")
+    if float(atual.get("gasto") or 0) - float(antes.get("gasto") or 0) >= SALTO_GASTO:
+        mot.append(f"gasto de Ads subiu R$ {float(atual.get('gasto') or 0) - float(antes.get('gasto') or 0):.2f}")
+    if atual.get("erros") and atual.get("erros") != antes.get("erros"):
+        mot.append("erro novo na coleta: " + "; ".join(atual["erros"])[:160])
+    for x in pendencias:
+        if x.get("feito"):
+            continue
+        if (not x.get("dia") or x["dia"] <= hoje_iso) and (x.get("hora") is None or int(hora) >= int(x["hora"])):
+            mot.append(f"pendência #{x.get('id')}: {x.get('texto', '')[:90]}")
+    for a in alertas:
+        mot.append("ação recusada/com erro desde a última rodada com IA: " + a)
+    return mot
+
+
+def _alertas_diario(desde: str) -> list:
+    out = []
+    try:
+        with open(escrita.DIARIO, encoding="utf-8") as f:
+            for linha in f:
+                try:
+                    e = json.loads(linha)
+                except ValueError:
+                    continue
+                if str(e.get("quando", "")) > desde and (e.get("recusado") or e.get("erro")):
+                    out.append(f"{e.get('tipo')} {e.get('alvo') or ''}: {str(e.get('recusado') or e.get('erro'))[:80]}")
+    except OSError:
+        pass
+    return out
+
+
+def cmd_porteiro(hora: int) -> int:
+    foto = ler_estado().get("foto") or {}
+    snap = _ler_json(SNAPSHOT, {})
+    pend = _ler_json(PENDENCIAS, [])
+    mot = decidir_ia(metricas(foto), snap.get("metricas"), pend, hora, hoje().isoformat(), _alertas_diario(snap.get("quando", "")))
+    if mot:
+        print("IA necessária: " + " | ".join(mot))
+        return 0
+    print("sem novidade desde a última rodada com IA: rodada sem IA")
+    return 1
+
+
+def cmd_pendente(argv: list) -> int:
+    pend = _ler_json(PENDENCIAS, [])
+    cmd = argv[0]
+    if cmd == "pendente-lista":
+        for x in pend:
+            if not x.get("feito"):
+                print(f"#{x['id']} [{x.get('dia') or 'hoje'} {x.get('hora') or ''}h] {x['texto']}")
+        return 0
+    if cmd == "pendente-feito":
+        for x in pend:
+            if str(x["id"]) == str(argv[1]):
+                x["feito"] = True
+        with open(PENDENCIAS, "w", encoding="utf-8") as f:
+            json.dump(pend, f, ensure_ascii=False, indent=1)
+        print("pendência", argv[1], "concluída")
+        return 0
+    texto = argv[1].strip()
+    hora = next((int(argv[i + 1]) for i, a in enumerate(argv) if a == "--hora" and i + 1 < len(argv)), None)
+    dia = next((argv[i + 1] for i, a in enumerate(argv) if a == "--dia" and i + 1 < len(argv)), None)
+    novo = {"id": max([x["id"] for x in pend] + [0]) + 1, "texto": texto, "hora": hora, "dia": dia, "feito": False,
+            "criada": datetime.now(escrita.BRT).isoformat(timespec="minutes")}
+    pend.append(novo)
+    with open(PENDENCIAS, "w", encoding="utf-8") as f:
+        json.dump(pend, f, ensure_ascii=False, indent=1)
+    print(f"pendência #{novo['id']} registrada: a IA será chamada na rodada de {dia or 'hoje'} {hora or 'a próxima'}")
+    return 0
+
+
+def cmd_contexto() -> int:
+    """Tudo que a IA precisa para decidir, em ~3 mil tokens (em vez de ler diario 38 mil + notas 17 mil + estado 7 mil)."""
+    foto = ler_estado().get("foto") or {}
+    snap = _ler_json(SNAPSHOT, {})
+    rel = montar_relatorio()
+    print(rel.split("\nAções de hoje")[0].rstrip())          # sem a seção de ações: o diário compacto vem abaixo
+    mot = decidir_ia(metricas(foto), snap.get("metricas"), _ler_json(PENDENCIAS, []), 23, hoje().isoformat(),
+                     _alertas_diario(snap.get("quando", "")))
+    print("\nO QUE MUDOU desde a última rodada com IA (" + str(snap.get("rodada", "—")) + "):")
+    print("\n".join("  - " + x for x in mot) if mot else "  nada")
+    print("\nÚLTIMAS AÇÕES (diário):")
+    try:
+        with open(escrita.DIARIO, encoding="utf-8") as f:
+            linhas = [x for x in f if x.strip()][-12:]
+        for x in linhas:
+            try:
+                e = json.loads(x)
+            except ValueError:
+                continue
+            situ = "RECUSADA" if e.get("recusado") else ("ERRO" if e.get("erro") else ("feita" if e.get("confirmado") else "simulada"))
+            print(f"  {str(e.get('quando', ''))[5:16]} {e.get('tipo')} {e.get('alvo') or e.get('sku') or ''} [{situ}] {str(e.get('motivo') or '')[:110]}")
+    except OSError:
+        pass
+    print("\nNOTAS (final do arquivo):")
+    try:
+        with open(os.path.join(DADOS, "notas.md"), encoding="utf-8") as f:
+            print("".join(x[:300] + ("\n" if len(x) > 300 else "") if len(x) > 300 else x for x in f.readlines()[-30:]))
+    except OSError:
+        pass
+    return 0
+
+
 def montar_relatorio() -> str:
     m = carregar_mandato()
     est = ler_estado()
@@ -259,6 +411,21 @@ def main(argv: list) -> int:
         foto = coleta.coletar(com_ads="--sem-ads" not in argv, com_trafego="--sem-trafego" not in argv)
         print(json.dumps(foto, ensure_ascii=False, indent=1)[:6000])
         return 0
+    if cmd == "coletar-leve":
+        from agentes.vitrine import coleta
+        try:
+            f = coleta.coletar_leve()
+        except Exception as e:                      # falhou: o porteiro não pode concluir que "não há novidade"
+            print(f"coleta leve FALHOU: {type(e).__name__}: {str(e)[:200]}")
+            return 2
+        print("coleta leve ok" + (" | erros: " + "; ".join(f.get("erros") or []) if f.get("erros") else ""))
+        return 0
+    if cmd == "porteiro":
+        return cmd_porteiro(int(argv[1]) if len(argv) > 1 else 23)
+    if cmd == "contexto":
+        return cmd_contexto()
+    if cmd in ("pendente", "pendente-feito", "pendente-lista"):
+        return cmd_pendente(argv)
     if cmd == "acao":
         with open(argv[1], encoding="utf-8-sig") as f:
             acao = json.load(f)
@@ -320,7 +487,18 @@ def main(argv: list) -> int:
         with open(caminho, "a", encoding="utf-8") as f:
             f.write(json.dumps({"rodada": argv[1], "quando": datetime.now(escrita.BRT).isoformat(timespec="seconds"),
                                 "resumo": argv[2][:2000]}, ensure_ascii=False) + "\n")
+        # foto de referência para o porteiro comparar nas próximas rodadas (só rodadas COM IA)
+        with open(SNAPSHOT, "w", encoding="utf-8") as f:
+            json.dump({"rodada": argv[1], "quando": datetime.now(escrita.BRT).isoformat(timespec="seconds"),
+                       "metricas": metricas(ler_estado().get("foto") or {})}, f, ensure_ascii=False)
         print(f"rodada {argv[1]} concluída")
+        return 0
+    if cmd == "concluir-sem-ia":   # concluir-sem-ia <rodada> "<motivo>": rodada feita só por código (porteiro); não muda a foto de referência
+        caminho = os.path.join(DADOS, "rodadas.jsonl")
+        with open(caminho, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"rodada": argv[1], "quando": datetime.now(escrita.BRT).isoformat(timespec="seconds"),
+                                "resumo": argv[2][:500] if len(argv) > 2 else "sem IA", "sem_ia": True}, ensure_ascii=False) + "\n")
+        print(f"rodada {argv[1]} concluída sem IA")
         return 0
     if cmd == "reposicao":
         return cmd_reposicao("--enviar" in argv)
