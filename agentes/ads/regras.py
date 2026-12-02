@@ -49,9 +49,11 @@ def termo_tamanho_errado(termo, tam, proibidos):
     return any(" " + norm(p) + " " in t or norm(p) in t.replace(" ", "") for p in proibidos.get(tam, []) if len(norm(p)) >= 3)
 
 
-def avaliar_termo(t, regra, tam, proibidos, protegidos):
-    """t = {termo, cliques, gasto, pedidos, vendas}. Devolve 'negativar' | 'manter'."""
-    if norm(t["termo"]) in {norm(p) for p in protegidos} or t["pedidos"] > 0:
+def avaliar_termo(t, regra, tam, proibidos, protegidos, vendeu_30d=False):
+    """t = {termo, cliques, gasto, pedidos, vendas} medido em 30 DIAS. Devolve 'negativar' | 'manter'.
+    Só negativa quem NÃO vendeu em 30 dias (nem nesta campanha, nem em outra da conta: vendeu_30d). Termo que só gastou
+    nos últimos dias, sem nenhuma venda em 30 dias, é negativado normalmente."""
+    if norm(t["termo"]) in {norm(p) for p in protegidos} or t["pedidos"] > 0 or vendeu_30d:
         return "manter"
     if t["cliques"] >= regra["min_cliques"] and t["gasto"] >= regra["min_gasto"]:
         return "negativar"
@@ -71,11 +73,13 @@ def avaliar_alvo(a, acos_teto_pct, r_pausa, r_baixa):
     return "manter"
 
 
-def lance_novo(atual, r_baixa):
-    """Novo lance (sempre MENOR que o atual e nunca abaixo do mínimo) ou None se não der para baixar."""
+def lance_novo(atual, r_baixa, forte=False):
+    """Novo lance (sempre MENOR que o atual e nunca abaixo do mínimo) ou None se não der para baixar.
+    Redução SUAVE por padrão ('reduzindo um pouco o lance'); forte só quando o ACoS está muito acima do teto."""
     if atual is None:
         return None
-    novo = max(float(r_baixa["lance_minimo"]), round(float(atual) * (1 - r_baixa["reducao_pct"] / 100), 2))
+    pct = r_baixa.get("reducao_forte_pct", r_baixa["reducao_pct"]) if forte else r_baixa["reducao_pct"]
+    novo = max(float(r_baixa["lance_minimo"]), round(float(atual) * (1 - pct / 100), 2))
     return novo if novo < float(atual) else None
 
 
@@ -98,6 +102,22 @@ def cobertura_do_vitrine(conta, caminho=None):
             asins.add(p["asin"])
         skus.update(p.get("skus", []))
     return {"skus": skus, "asins": asins, "prefixo": (v.get("ads") or {}).get("prefixo", "VITRINE |")}
+
+
+def em_lancamento(criado_iso, hoje, dias):
+    """Produto em ranqueamento: anúncio criado há até `dias` dias. Nessa fase o agente não corta por gasto/ACoS."""
+    if not criado_iso:
+        return False
+    try:
+        criado = date.fromisoformat(criado_iso[:10])
+    except ValueError:
+        return False
+    return (hoje - criado).days <= dias
+
+
+def campanha_em_lancamento(skus_ativos, fases, hoje, dias):
+    """Campanha em lançamento = TODOS os SKUs ativos dela são novos. Mistura de novo com maduro conta como madura."""
+    return bool(skus_ativos) and all(em_lancamento(fases.get(s), hoje, dias) for s in skus_ativos)
 
 
 def campanhas_cobertas(skus_por_camp, cob):

@@ -11,7 +11,7 @@
     "ids_extra": []
   },
   "margem_min_pct": 10,
-  "teto_acos_padrao": 25.0,
+  "teto_acos_padrao": 20.0,
   "modelo": {
     "principal_pct": 0.7,
     "tarifas_pct": 0.15,
@@ -42,11 +42,13 @@
       "max_por_rodada": 10
     },
     "baixar_lance": {
-      "acima_do_teto_x": 1.5,
+      "acima_do_teto_x": 1.0,
       "min_cliques": 15,
-      "reducao_pct": 25,
+      "reducao_pct": 10,
       "lance_minimo": 0.3,
-      "max_por_rodada": 20
+      "max_por_rodada": 20,
+      "forte_x": 1.5,
+      "reducao_forte_pct": 25
     },
     "cooldown_dias": 4
   },
@@ -64,5 +66,8 @@
   ],
   "email_destinatarios": [
     "voce@exemplo.com.br"
-  ]
+  ],
+  "fase": {
+    "lancamento_dias": 30
+  }
 }

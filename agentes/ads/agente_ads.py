@@ -21,33 +21,42 @@ def _brl(v):
     return f"R$ {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def planejar(m, termos, alvos, camps, info, sku_camp, econ, lances, neg_exist, protegidos, recentes=frozenset()):
-    """Decide o que fazer. PURA (sem rede). Devolve (acoes, resumo_por_campanha, alertas)."""
+def planejar(m, termos, alvos, camps, info, sku_camp, econ, lances, neg_exist, protegidos, recentes=frozenset(),
+             lancamento=frozenset(), vendas30=frozenset(), dias_termos=30):
+    """Decide o que fazer. PURA (sem rede). Devolve (acoes, resumo_por_campanha, alertas).
+    termos      = desempenho em 30 DIAS: só negativa quem NÃO vendeu em 30 dias (não compara um período com outro);
+    lancamento  = ids de campanhas de produto novo (em ranqueamento): só negativa termo de tamanho errado, nunca corta por gasto/ACoS;
+    vendas30    = termos que venderam em qualquer campanha da conta nos últimos 30 dias (nunca negativados);
+    ACoS acima do teto (padrão 20%) = 'produto gastão': alerta (melhorar a oferta ou otimizar a campanha) e redução SUAVE de lance."""
     R = m["regras"]
     proibidos = m["tamanhos_proibidos"]
     ligadas = {cid for cid, c in info.items() if c["state"] == "ENABLED"}
+    vend30 = {regras.norm(x) for x in vendas30}
     negs, vistos = [], set()
     for t in sorted(termos, key=lambda x: -x["gasto"]):
         cid = t["campanha_id"]
         if cid not in ligadas:
             continue
         tam = (m["skus"].get(sku_camp.get(cid)) or {}).get("tam")
-        if regras.avaliar_termo(t, R["negativar"], tam, proibidos, protegidos) != "negativar":
+        if cid in lancamento:     # em ranqueamento: só o claramente irrelevante (tamanho/produto errado)
+            if t["pedidos"] > 0 or not regras.termo_tamanho_errado(t["termo"], tam, proibidos):
+                continue
+        elif regras.avaliar_termo(t, R["negativar"], tam, proibidos, protegidos, regras.norm(t["termo"]) in vend30) != "negativar":
             continue
         termo = regras.norm(t["termo"])
         if not termo or (cid, termo) in neg_exist or (cid, termo) in vistos:
             continue
         vistos.add((cid, termo))
         negs.append({"tipo": "negativar", "campanha": info[cid]["nome"], "campanha_id": cid, "grupo_id": t["grupo_id"], "termo": termo,
-                     "motivo": f"{int(t['cliques'])} cliques, {_brl(t['gasto'])} gastos, 0 venda"})
+                     "motivo": f"{int(t['cliques'])} cliques, {_brl(t['gasto'])} gastos, 0 venda em {dias_termos} dias"})
     negs = negs[:R["negativar"]["max_por_rodada"]]
 
     pausas, baixas = [], []
     for a in sorted(alvos, key=lambda x: -x["gasto"]):
         cid = a["campanha_id"]
-        if cid not in ligadas or a["alvo_id"] in recentes:
+        if cid not in ligadas or cid in lancamento or a["alvo_id"] in recentes:
             continue
-        kind ="keyword" if a["alvo_id"] in lances["keywords"] else ("target" if a["alvo_id"] in lances["targets"] else None)
+        kind = "keyword" if a["alvo_id"] in lances["keywords"] else ("target" if a["alvo_id"] in lances["targets"] else None)
         if not kind:
             continue
         dados = lances["keywords" if kind == "keyword" else "targets"][a["alvo_id"]]
@@ -60,11 +69,13 @@ def planejar(m, termos, alvos, camps, info, sku_camp, econ, lances, neg_exist, p
             pausas.append({**base, "tipo": "pausar_alvo", "motivo": f"{int(a['cliques'])} cliques, {_brl(a['gasto'])} gastos, 0 venda"})
         elif v == "baixar":
             atual = dados["bid"] if dados["bid"] is not None else lances["grupos"].get(a["grupo_id"])
-            novo = regras.lance_novo(atual, R["baixar_lance"])
+            acos_n = (a["gasto"] / a["vendas"] * 100) if a["vendas"] else None
+            forte = acos_n is not None and teto > 0 and acos_n >= teto * R["baixar_lance"].get("forte_x", 1.5)
+            novo = regras.lance_novo(atual, R["baixar_lance"], forte)
             if novo:
-                acos = f"{a['gasto'] / a['vendas'] * 100:.0f}%" if a["vendas"] else "sem venda"
+                acos = f"{acos_n:.0f}%" if acos_n is not None else "sem venda"
                 baixas.append({**base, "tipo": "baixar_lance", "lance_atual": float(atual), "lance_novo": novo,
-                               "motivo": f"ACoS {acos} acima do teto {teto:.1f}% ({int(a['cliques'])} cliques)"})
+                               "motivo": f"ACoS {acos} acima do teto {teto:.0f}% ({int(a['cliques'])} cliques){' - redução forte' if forte else ''}"})
     pausas = pausas[:R["pausar_alvo"]["max_por_rodada"]]
     baixas = baixas[:R["baixar_lance"]["max_por_rodada"]]
 
@@ -80,14 +91,17 @@ def planejar(m, termos, alvos, camps, info, sku_camp, econ, lances, neg_exist, p
             veredito = "pausada"
         elif c["gasto"] <= 0:
             veredito = "sem gasto"
+        elif cid in lancamento:
+            veredito = "em lançamento (não corto por ACoS)"
         elif teto is not None and teto <= 0:
             veredito = "SEM MARGEM p/ Ads no preço atual"
             alertas.append(f"{i['nome']}: gastou {_brl(c['gasto'])} e o preço atual não deixa {m['margem_min_pct']}% de margem depois do Ads.")
         elif acos is None:
             veredito = "gasto sem venda"
-        elif teto is not None and acos > teto * 1.5:
-            veredito = "ACoS acima do teto"
-            alertas.append(f"{i['nome']}: ACoS {acos:.0f}% contra teto de {teto:.1f}%.")
+        elif teto is not None and acos > teto:
+            veredito = "GASTÃO: ACoS acima do teto"
+            alertas.append(f"{i['nome']}: ACoS {acos:.0f}% acima do teto de {teto:.0f}% (produto gastão): melhorar a oferta "
+                           "(preço, imagens, avaliações) ou otimizar a campanha; o agente reduz um pouco o lance.")
         else:
             veredito = "ok"
         resumo.append({"campanha": i["nome"], "estado": i["state"], "orcamento": i["orcamento"], "gasto": c["gasto"], "pedidos": c["pedidos"],
@@ -186,7 +200,9 @@ def _levantar(m, dias, brutos=None, periodo=None):
         info = {k: v for k, v in info.items() if k not in cobertos}
         ids = list(info)
     print(f"[{m['conta']}] lendo {len(ids)} campanhas ({len(cobertos)} cobertas pelo Vitrine ignoradas), período {de} a {ate} (os relatórios levam alguns minutos)...", flush=True)
-    termos, alvos, camps = coleta.relatorios(m, de, ate, brutos)
+    termos7, alvos, camps, termos30 = coleta.relatorios(m, de, ate, brutos)
+    termos = termos30 or termos7                 # negativar decide em 30 dias; sem o relatório de 30 dias cai na janela do lote
+    dias_termos = 30 if termos30 else (date.fromisoformat(ate) - date.fromisoformat(de)).days + 1
     sku_camp = coleta.skus_por_campanha(m, ids)
     econ = {}
     if m.get("skus"):
@@ -206,9 +222,17 @@ def _levantar(m, dias, brutos=None, periodo=None):
     protegidos = set(m.get("protegidos", [])) | set(est.get("protegidos", [])) | converteram
     from agentes.ads import acoes as _acoes
     cooldown = m.get("regras", {}).get("cooldown_dias", 4)
-    acoes, resumo, alertas = planejar(m, termos, alvos, camps, info, sku_camp, econ, lanc, neg, protegidos, _acoes.recentes(cooldown))
-    return {"m": m, "cobertos": len(cobertos), "de": de, "ate": ate, "termos": termos, "alvos": alvos, "camps": camps, "info": info, "econ": econ, "acoes": acoes,
-            "resumo": resumo, "alertas": alertas, "est": est, "converteram": converteram}
+    # Fase: produto novo (anúncio criado há poucos dias) está em ranqueamento: não se corta por gasto/ACoS
+    dias_lanc = (m.get("fase") or {}).get("lancamento_dias", 30)
+    ativos = coleta.skus_todos(m, ids)
+    sid_f = coleta.seller_id(m)
+    fases = coleta.datas_criacao(m, sid_f, sorted({s for d in ativos.values() for s in d["skus"]}))
+    lancamento = {cid for cid, d in ativos.items() if regras.campanha_em_lancamento(d["skus"], fases, date.today(), dias_lanc)}
+    acoes, resumo, alertas = planejar(m, termos, alvos, camps, info, sku_camp, econ, lanc, neg, protegidos, _acoes.recentes(cooldown),
+                                      lancamento=lancamento, vendas30=converteram, dias_termos=dias_termos)
+    return {"m": m, "cobertos": len(cobertos), "lancamento": len(lancamento), "de": de, "ate": ate, "termos": termos, "alvos": alvos,
+            "camps": camps, "info": info, "econ": econ, "acoes": acoes, "resumo": resumo, "alertas": alertas, "est": est,
+            "converteram": converteram, "dias_termos": dias_termos}
 
 
 def rodar(confirmar=False, enviar=True, dias=None, brutos=None, periodo=None, m=None):
@@ -221,6 +245,7 @@ def rodar(confirmar=False, enviar=True, dias=None, brutos=None, periodo=None, m=
     texto = montar_relatorio(m, L["de"], L["ate"], L["resumo"], L["acoes"], resultados, L["alertas"], not confirmar, L["econ"])
     if L["cobertos"]:
         texto += f"\nObs.: {L['cobertos']} campanha(s) cobertas pelo Vitrine foram ignoradas (mandato dele)."
+    texto += f"\nObs.: termos avaliados em {L['dias_termos']} dias; {L['lancamento']} campanha(s) de produto em lançamento (não corto por gasto/ACoS)."
     print(texto)
     os.makedirs(regras.DADOS, exist_ok=True)
     est = L["est"]

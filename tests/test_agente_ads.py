@@ -252,6 +252,89 @@ class Planejar(unittest.TestCase):
         self.assertIn("Negativar termo", txt)
 
 
+class RegrasDoDono(unittest.TestCase):
+    """Regras definidas pelo dono em 02/12: termos em 30 dias, ACoS > 20% = gastão (redução suave), lançamento protegido."""
+    def setUp(self):
+        import copy
+        from agentes.ads import agente_ads as ag
+        self.ag = ag
+        self.m = copy.deepcopy(MANDATO_TESTE)
+        self.m["teto_acos_padrao"] = 20.0
+        self.info = {"1": {"nome": "Produto A Auto", "state": "ENABLED", "orcamento": 30.0}}
+        self.sku = {"1": "SKU-X"}
+        self.lances = {"keywords": {"k1": {"bid": 1.0, "state": "ENABLED", "grupo": "g1"}}, "targets": {}, "grupos": {"g1": 0.8}}
+
+    def termo(self, termo, cliques, gasto, pedidos=0):
+        return {"campanha_id": "1", "campanha": "Produto A Auto", "grupo_id": "g1", "termo": termo, "cliques": cliques, "gasto": gasto, "pedidos": pedidos, "vendas": 0}
+
+    def alvo(self, cliques, gasto, pedidos, vendas):
+        return {"campanha_id": "1", "campanha": "x", "grupo_id": "g1", "alvo_id": "k1", "alvo": "kw", "cliques": cliques, "gasto": gasto, "pedidos": pedidos, "vendas": vendas}
+
+    def plano(self, termos=(), alvos=(), camps=None, **kw):
+        return self.ag.planejar(self.m, list(termos), list(alvos), camps or {}, self.info, self.sku, {}, self.lances, set(), set(), **kw)
+
+    def test_so_negativa_quem_nao_vendeu_em_30_dias(self):
+        # o termo gastou nos últimos dias e não vendeu em 30 dias: negativa
+        acoes, _, _ = self.plano(termos=[self.termo("pisca pisca", 12, 15)])
+        self.assertEqual(len(acoes), 1)
+        self.assertIn("30 dias", acoes[0]["motivo"])
+        # vendeu em qualquer campanha da conta nos últimos 30 dias: não negativa
+        acoes, _, _ = self.plano(termos=[self.termo("pisca pisca", 12, 15)], vendas30={"pisca pisca"})
+        self.assertEqual(acoes, [])
+        # vendeu nesta campanha em 30 dias: não negativa
+        acoes, _, _ = self.plano(termos=[self.termo("pisca pisca", 12, 15, pedidos=1)])
+        self.assertEqual(acoes, [])
+
+    def test_acos_acima_de_20_e_gastao_com_alerta(self):
+        camps = {"1": {"campanha": "x", "cliques": 100, "gasto": 30.0, "pedidos": 2, "vendas": 100.0, "impressoes": 9}}      # ACoS 30%
+        _, resumo, alertas = self.plano(camps=camps)
+        self.assertIn("GASTÃO", resumo[0]["veredito"])
+        self.assertTrue(any("melhorar a oferta" in a for a in alertas))
+        camps["1"]["gasto"] = 15.0                                                                                           # ACoS 15%
+        _, resumo, alertas = self.plano(camps=camps)
+        self.assertEqual(resumo[0]["veredito"], "ok")
+        self.assertEqual(alertas, [])
+
+    def test_reducao_suave_e_forte(self):
+        self.m["regras"]["baixar_lance"].update({"acima_do_teto_x": 1.0, "reducao_pct": 10, "forte_x": 1.5, "reducao_forte_pct": 25})
+        suave, _, _ = self.plano(alvos=[self.alvo(40, 30, 1, 100)])      # ACoS 30% (1,5x o teto de 20%): forte
+        self.assertEqual(suave[0]["lance_novo"], 0.75)
+        leve, _, _ = self.plano(alvos=[self.alvo(40, 24, 1, 100)])       # ACoS 24% (1,2x): suave
+        self.assertEqual(leve[0]["lance_novo"], 0.90)
+        nada, _, _ = self.plano(alvos=[self.alvo(40, 15, 1, 100)])       # ACoS 15%: não mexe
+        self.assertEqual(nada, [])
+
+    def test_produto_em_lancamento_nao_e_cortado(self):
+        al = [self.alvo(100, 60, 0, 0)]                                  # gastou e não vendeu: em produto maduro seria pausado
+        madura, _, _ = self.plano(alvos=al)
+        self.assertTrue(madura)
+        lanc, _, _ = self.plano(alvos=al, lancamento={"1"})
+        self.assertEqual(lanc, [])
+        # em lançamento só negativa o claramente irrelevante (tamanho errado)
+        self.m["skus"]["SKU-X"] = {"canal": "DBA", "tam": "2,10", "frete": 50.0}
+        acoes, _, _ = self.plano(termos=[self.termo("pisca pisca", 30, 40), self.termo("arvore de natal 1,80", 4, 9)], lancamento={"1"})
+        self.assertEqual([a["termo"] for a in acoes], ["arvore de natal 1 80"])
+        _, resumo, _ = self.plano(camps={"1": {"campanha": "x", "cliques": 9, "gasto": 20.0, "pedidos": 0, "vendas": 0, "impressoes": 9}}, lancamento={"1"})
+        self.assertIn("lançamento", resumo[0]["veredito"])
+
+    def test_fase_pela_data_de_criacao(self):
+        from datetime import date
+        hoje = date(2026, 12, 2)
+        self.assertTrue(r.em_lancamento("2026-11-20T10:00:00Z", hoje, 30))
+        self.assertFalse(r.em_lancamento("2026-10-05T21:34:04Z", hoje, 30))       # a árvore 2,10: criada em 05/10
+        self.assertFalse(r.em_lancamento(None, hoje, 30))
+        self.assertFalse(r.em_lancamento("lixo", hoje, 30))
+        fases = {"NOVO": "2026-11-25T00:00:00Z", "VELHO": "2026-01-01T00:00:00Z"}
+        self.assertTrue(r.campanha_em_lancamento({"NOVO"}, fases, hoje, 30))
+        self.assertFalse(r.campanha_em_lancamento({"NOVO", "VELHO"}, fases, hoje, 30))   # mistura conta como madura
+        self.assertFalse(r.campanha_em_lancamento(set(), fases, hoje, 30))
+
+    def test_janela_de_30_dias_do_relatorio(self):
+        from agentes.ads import pedidos
+        self.assertEqual(pedidos.periodo_do_spec(None, "2026-11-25", "2026-12-01"), ("2026-11-25", "2026-12-01"))
+        self.assertEqual(pedidos.periodo_do_spec(30, "2026-11-25", "2026-12-01"), ("2026-11-02", "2026-12-01"))
+
+
 class Pedidos(unittest.TestCase):
     """Separação solicitar/interpretar e aprendizado dos tempos (sem rede)."""
     def setUp(self):

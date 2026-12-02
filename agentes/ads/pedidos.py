@@ -17,11 +17,21 @@ TEMPOS = os.path.join(regras.DADOS, "tempos_relatorios.jsonl")
 PADRAO_SEG = 1200          # sem histórico: espera 20 min até a primeira tentativa
 
 # nome -> (nome do relatório, tipo, colunas, agrupamento). Fonte única: a coleta usa o mesmo dicionário.
+#   o 5º item é a janela própria em dias (None = a janela do lote). 'termos30' decide NEGATIVAR: exige zero venda em 30 dias.
 SPECS = {
-    "termos": ("agente termos", "spSearchTerm", ["campaignId", "campaignName", "adGroupId", "searchTerm", "clicks", "cost", "purchases14d", "sales14d"], ["searchTerm"]),
-    "alvos": ("agente alvos", "spTargeting", ["campaignId", "campaignName", "adGroupId", "keywordId", "targeting", "matchType", "clicks", "cost", "purchases14d", "sales14d"], ["targeting"]),
-    "camps": ("agente campanhas", "spCampaigns", ["campaignId", "campaignName", "clicks", "cost", "purchases14d", "sales14d", "impressions"], ["campaign"]),
+    "termos": ("agente termos", "spSearchTerm", ["campaignId", "campaignName", "adGroupId", "searchTerm", "clicks", "cost", "purchases14d", "sales14d"], ["searchTerm"], None),
+    "termos30": ("agente termos 30d", "spSearchTerm", ["campaignId", "campaignName", "adGroupId", "searchTerm", "clicks", "cost", "purchases14d", "sales14d"], ["searchTerm"], 30),
+    "alvos": ("agente alvos", "spTargeting", ["campaignId", "campaignName", "adGroupId", "keywordId", "targeting", "matchType", "clicks", "cost", "purchases14d", "sales14d"], ["targeting"], None),
+    "camps": ("agente campanhas", "spCampaigns", ["campaignId", "campaignName", "clicks", "cost", "purchases14d", "sales14d", "impressions"], ["campaign"], None),
 }
+
+
+def periodo_do_spec(dias, de, ate):
+    """Janela do relatório: a do lote ou, se o spec pedir `dias`, os `dias` terminando em `ate`."""
+    if not dias:
+        return de, ate
+    from datetime import date, timedelta
+    return (date.fromisoformat(ate) - timedelta(days=dias - 1)).isoformat(), ate
 
 
 def _agora():
@@ -70,9 +80,10 @@ def _criado_em(m, rid):
 def solicitar(m, modo, de, ate, n_campanhas):
     """Cria os relatórios e sai. Devolve o lote gravado."""
     lote = {"modo": modo, "conta": m["conta"], "periodo": [de, ate], "n_campanhas": n_campanhas, "criado": _agora(), "relatorios": {}}
-    for chave, (nome, tipo, cols, agrupar) in SPECS.items():
+    for chave, (nome, tipo, cols, agrupar, dias_spec) in SPECS.items():
         cfg = {"adProduct": "SPONSORED_PRODUCTS", "groupBy": agrupar, "columns": cols, "reportTypeId": tipo, "format": "GZIP_JSON", "timeUnit": "SUMMARY"}
-        corpo = {"name": f"{nome} {modo}", "startDate": de, "endDate": ate, "configuration": cfg}
+        de_s, ate_s = periodo_do_spec(dias_spec, de, ate)
+        corpo = {"name": f"{nome} {modo}", "startDate": de_s, "endDate": ate_s, "configuration": cfg}
         pedido_em = _agora()
         try:
             rid = ads_api._chamar(m["conta"], "POST", "/reporting/reports", corpo, ctype="application/vnd.createasyncreportrequest.v3+json")["reportId"]
@@ -114,7 +125,7 @@ def atualizar(m, lote):
 def _registrar_tempo(lote, chave, r):
     os.makedirs(regras.DADOS, exist_ok=True)
     p = _dt(r["pedido_em"])
-    reg = {"tipo": r["tipo"], "chave": chave, "conta": lote["conta"], "modo": lote["modo"], "dias": (_dt(lote["periodo"][1]) - _dt(lote["periodo"][0])).days + 1,
+    reg = {"tipo": r["tipo"], "chave": chave, "conta": lote["conta"], "modo": lote["modo"], "dias": SPECS[chave][4] or ((_dt(lote["periodo"][1]) - _dt(lote["periodo"][0])).days + 1),
            "n_campanhas": lote["n_campanhas"], "pedido_em": r["pedido_em"], "hora": p.hour, "dia_semana": p.weekday(),
            "segundos": r["seg_ate_detectar"], "seg_geracao_amazon": r.get("seg_geracao_amazon")}
     with open(TEMPOS, "a", encoding="utf-8") as f:
@@ -154,9 +165,13 @@ def _pct(vals, p):
     return v[min(len(v) - 1, int(round(p / 100 * (len(v) - 1))))]
 
 
-def estimativa(tipo=None):
-    """(p50, p90, n) em segundos para o tipo de relatório; sem histórico usa PADRAO_SEG."""
-    vals = [h["segundos"] for h in historico() if tipo is None or h["tipo"] == tipo]
+def estimativa(tipo=None, chave=None):
+    """(p50, p90, n) em segundos para o tipo de relatório (ou o relatório específico, se já houver histórico dele);
+    sem histórico usa PADRAO_SEG."""
+    h = historico()
+    vals = [x["segundos"] for x in h if chave and x.get("chave") == chave]
+    if not vals:
+        vals = [x["segundos"] for x in h if tipo is None or x["tipo"] == tipo]
     if not vals:
         return PADRAO_SEG, PADRAO_SEG * 2, 0
     return _pct(vals, 50), _pct(vals, 90), len(vals)
@@ -165,7 +180,7 @@ def estimativa(tipo=None):
 def prevista_pronto(lote):
     """Horário previsto (p90 do histórico do relatório mais lento) para tentar interpretar."""
     from datetime import timedelta
-    esp = max(estimativa(r["tipo"])[1] for r in lote["relatorios"].values())
+    esp = max(estimativa(r["tipo"], k)[1] for k, r in lote["relatorios"].items())
     return _dt(lote["criado"]) + timedelta(seconds=esp)
 
 

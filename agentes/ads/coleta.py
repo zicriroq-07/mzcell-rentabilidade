@@ -27,12 +27,12 @@ def _rel(m, nome, tipo, de, ate, cols, agrupar):
 
 
 def relatorios(m, de, ate, brutos=None):
-    """Devolve (termos, alvos, campanhas) já somados. Se `brutos` (relatórios já baixados pelo modo separado
-    solicitar/interpretar) vier preenchido, NÃO espera a Amazon; senão pede os 3 em paralelo e espera."""
+    """Devolve (termos, alvos, campanhas, termos30) já somados. Se `brutos` (relatórios já baixados pelo modo separado
+    solicitar/interpretar) vier preenchido, NÃO espera a Amazon; senão pede todos em paralelo e espera."""
     if brutos is None:
-        from agentes.ads.pedidos import SPECS
-        with ThreadPoolExecutor(3) as ex:
-            fut = {k: ex.submit(_rel, m, v[0], v[1], de, ate, v[2], v[3]) for k, v in SPECS.items()}
+        from agentes.ads.pedidos import SPECS, periodo_do_spec
+        with ThreadPoolExecutor(len(SPECS)) as ex:
+            fut = {k: ex.submit(_rel, m, v[0], v[1], *periodo_do_spec(v[4], de, ate), v[2], v[3]) for k, v in SPECS.items()}
             brutos = {k: f.result() for k, f in fut.items()}
 
     def soma(linhas, chave):
@@ -47,16 +47,45 @@ def relatorios(m, de, ate, brutos=None):
                 agg[k][c] += _f(linha.get(c))
         return agg, meta
 
-    t_agg, t_meta = soma(brutos["termos"], lambda x: (str(x["campaignId"]), str(x["adGroupId"]), x.get("searchTerm", "")))
-    termos = [{"campanha_id": k[0], "campanha": t_meta[k]["campaignName"], "grupo_id": k[1], "termo": k[2], "cliques": v["clicks"],
-               "gasto": v["cost"], "pedidos": v["purchases14d"], "vendas": v["sales14d"]} for k, v in t_agg.items()]
+    def termos_de(linhas):
+        t_agg, t_meta = soma(linhas, lambda x: (str(x["campaignId"]), str(x["adGroupId"]), x.get("searchTerm", "")))
+        return [{"campanha_id": k[0], "campanha": t_meta[k]["campaignName"], "grupo_id": k[1], "termo": k[2], "cliques": v["clicks"],
+                 "gasto": v["cost"], "pedidos": v["purchases14d"], "vendas": v["sales14d"]} for k, v in t_agg.items()]
+
+    termos = termos_de(brutos["termos"])
+    termos30 = termos_de(brutos["termos30"]) if brutos.get("termos30") is not None else []
     a_agg, a_meta = soma(brutos["alvos"], lambda x: (str(x["campaignId"]), str(x["adGroupId"]), str(x.get("keywordId")), x.get("targeting", "")))
     alvos = [{"campanha_id": k[0], "campanha": a_meta[k]["campaignName"], "grupo_id": k[1], "alvo_id": k[2], "alvo": k[3],
               "cliques": v["clicks"], "gasto": v["cost"], "pedidos": v["purchases14d"], "vendas": v["sales14d"]} for k, v in a_agg.items()]
     c_agg, c_meta = soma(brutos["camps"], lambda x: str(x["campaignId"]))
     camps = {k: {"campanha": c_meta[k]["campaignName"], "cliques": v["clicks"], "gasto": v["cost"], "pedidos": v["purchases14d"],
                  "vendas": v["sales14d"], "impressoes": v["impressions"]} for k, v in c_agg.items()}
-    return termos, alvos, camps
+    return termos, alvos, camps, termos30
+
+
+def datas_criacao(m, sid, skus, espera=0.25):
+    """{sku: 'AAAA-MM-DDT...'} com a data de CRIAÇÃO do anúncio (Listings API, summaries.createdDate). A data não muda,
+    então fica em cache (dados/fases_<conta>.json) e só SKUs novos são consultados."""
+    import json
+    import os
+    import time
+    arq = os.path.join(regras.DADOS, f"fases_{m['conta']}.json")
+    try:
+        with open(arq, encoding="utf-8") as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    novos = [s for s in skus if s and s not in cache]
+    for s in novos:
+        st, b = api.get(m["conta"], f"/listings/2021-08-01/items/{sid}/{quote(s, safe='')}", marketplaceIds=api.MARKETPLACE_BR, includedData="summaries")
+        if st == 200 and (b.get("summaries") or []):
+            cache[s] = (b["summaries"][0] or {}).get("createdDate")
+        time.sleep(espera)
+    if novos:
+        os.makedirs(regras.DADOS, exist_ok=True)
+        with open(arq, "w", encoding="utf-8") as f:
+            json.dump(cache, f, ensure_ascii=False, indent=1)
+    return {s: cache.get(s) for s in skus}
 
 
 def skus_por_campanha(m, ids):
