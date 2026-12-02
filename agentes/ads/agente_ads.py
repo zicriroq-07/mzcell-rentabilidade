@@ -178,7 +178,14 @@ def _levantar(m, dias, brutos=None, periodo=None):
     cs = coleta.campanhas(m)
     info = {str(c["campaignId"]): {"nome": c["name"], "state": c["state"], "orcamento": float((c.get("budget") or {}).get("budget") or 0)} for c in cs}
     ids = list(info)
-    print(f"[{m['conta']}] lendo {len(ids)} campanhas, período {de} a {ate} (os relatórios levam alguns minutos)...", flush=True)
+    # O que o Vitrine já cobre fica FORA: campanhas que anunciam os SKUs/ASINs dele (a cerca ainda recusa as "VITRINE |")
+    cob = regras.cobertura_do_vitrine(m["conta"])
+    cobertos = regras.campanhas_cobertas(coleta.skus_todos(m, ids), cob) if (cob["skus"] or cob["asins"]) else set()
+    if cobertos:
+        m = dict(m, campanhas=dict(m["campanhas"], excluir_ids=sorted(set(m["campanhas"].get("excluir_ids", [])) | cobertos)))
+        info = {k: v for k, v in info.items() if k not in cobertos}
+        ids = list(info)
+    print(f"[{m['conta']}] lendo {len(ids)} campanhas ({len(cobertos)} cobertas pelo Vitrine ignoradas), período {de} a {ate} (os relatórios levam alguns minutos)...", flush=True)
     termos, alvos, camps = coleta.relatorios(m, de, ate, brutos)
     sku_camp = coleta.skus_por_campanha(m, ids)
     econ = {}
@@ -200,7 +207,7 @@ def _levantar(m, dias, brutos=None, periodo=None):
     from agentes.ads import acoes as _acoes
     cooldown = m.get("regras", {}).get("cooldown_dias", 4)
     acoes, resumo, alertas = planejar(m, termos, alvos, camps, info, sku_camp, econ, lanc, neg, protegidos, _acoes.recentes(cooldown))
-    return {"de": de, "ate": ate, "termos": termos, "alvos": alvos, "camps": camps, "info": info, "econ": econ, "acoes": acoes,
+    return {"m": m, "cobertos": len(cobertos), "de": de, "ate": ate, "termos": termos, "alvos": alvos, "camps": camps, "info": info, "econ": econ, "acoes": acoes,
             "resumo": resumo, "alertas": alertas, "est": est, "converteram": converteram}
 
 
@@ -209,8 +216,11 @@ def rodar(confirmar=False, enviar=True, dias=None, brutos=None, periodo=None, m=
     m = m or regras.carregar_mandato()
     regras.checar_geral(m)
     L = _levantar(m, dias or m["regras"]["negativar"]["janela_dias"], brutos, periodo)
+    m = L["m"]                                   # mandato já com as campanhas do Vitrine excluídas: vale também na cerca da escrita
     resultados = [escrita.aplicar(m, a, confirmar) for a in L["acoes"]]
     texto = montar_relatorio(m, L["de"], L["ate"], L["resumo"], L["acoes"], resultados, L["alertas"], not confirmar, L["econ"])
+    if L["cobertos"]:
+        texto += f"\nObs.: {L['cobertos']} campanha(s) cobertas pelo Vitrine foram ignoradas (mandato dele)."
     print(texto)
     os.makedirs(regras.DADOS, exist_ok=True)
     est = L["est"]
@@ -270,7 +280,7 @@ def _contas(modo, contas):
     if contas:
         return contas
     if modo == "geral":
-        return ["amazon01"]          # ações na conta toda só na Amazon 1 (a Amazon 2 tem o Vitrine e fica só em leitura)
+        return ["amazon01", "amazon02"]   # conta toda COM ações; na Amazon 2 o que o Vitrine cobre é excluído por SKU/ASIN
     return [regras.carregar_mandato()["conta"]] if modo == "rodada" else ["amazon01", "amazon02"]
 
 

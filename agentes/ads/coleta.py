@@ -67,6 +67,19 @@ def skus_por_campanha(m, ids):
     return out
 
 
+def skus_todos(m, ids):
+    """{campaignId: {'skus': set, 'asins': set}} com TODOS os anúncios de cada campanha (não só o primeiro)."""
+    f = {"campaignIdFilter": {"include": [str(i) for i in ids]}}
+    out = {}
+    for p in ads.listar(m["conta"], ads.CT["productAd"], "productAds", f):
+        d = out.setdefault(str(p["campaignId"]), {"skus": set(), "asins": set()})
+        if p.get("sku"):
+            d["skus"].add(p["sku"])
+        if p.get("asin"):
+            d["asins"].add(p["asin"])
+    return out
+
+
 def _listar_direto(m, caminho, tipo, chave, ids):
     """O listar() do projeto lê a chave errada para targets; aqui lê a chave certa e pagina."""
     out, token = [], None

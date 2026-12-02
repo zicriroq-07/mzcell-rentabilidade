@@ -80,8 +80,35 @@ def lance_novo(atual, r_baixa):
 
 
 # ---------------------------------------------------------------- cerca
+def cobertura_do_vitrine(conta, caminho=None):
+    """O que o Vitrine já cobre (SKUs, ASINs e prefixo das campanhas), lido do mandato LOCAL dele. O Agente Ads nunca mexe nisso.
+    Outra conta ou arquivo ausente: cobertura vazia (só o prefixo das campanhas dele continua protegido)."""
+    vazio = {"skus": set(), "asins": set(), "prefixo": "VITRINE |"}
+    caminho = caminho or os.path.join(os.path.dirname(PASTA), "vitrine", "mandato.json")
+    try:
+        with open(caminho, encoding="utf-8") as f:
+            v = json.load(f)
+    except (OSError, ValueError):
+        return vazio
+    if v.get("conta") != conta:
+        return vazio
+    skus, asins = set(), set()
+    for p in v.get("produtos", []):
+        if p.get("asin"):
+            asins.add(p["asin"])
+        skus.update(p.get("skus", []))
+    return {"skus": skus, "asins": asins, "prefixo": (v.get("ads") or {}).get("prefixo", "VITRINE |")}
+
+
+def campanhas_cobertas(skus_por_camp, cob):
+    """{cid: {'skus': set, 'asins': set}} -> ids das campanhas que anunciam algum SKU/ASIN do Vitrine."""
+    return {cid for cid, d in skus_por_camp.items() if (d["skus"] & cob["skus"]) or (d["asins"] & cob["asins"])}
+
+
 def campanha_do_mandato(m, nome, cid=None):
     c = m["campanhas"]
+    if cid is not None and str(cid) in {str(x) for x in c.get("excluir_ids", [])}:
+        return False
     return str(cid) in {str(x) for x in c.get("ids_extra", [])} or any(nome.startswith(p) for p in c["prefixos"])
 
 

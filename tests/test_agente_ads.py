@@ -103,6 +103,28 @@ class Cerca(unittest.TestCase):
         with self.assertRaises(r.ErroCerca): r.checar_acao(m, self.acao(campanha="VITRINE | Fruteira A | auto"))
         self.assertTrue(r.checar_acao(m, self.acao(campanha="Microfone Automatica")))
 
+    def test_exclui_o_que_o_vitrine_cobre(self):
+        import json
+        d = tempfile.mkdtemp()
+        arq = os.path.join(d, "mandato.json")
+        with open(arq, "w", encoding="utf-8") as f:
+            json.dump({"conta": "amazon02", "ads": {"prefixo": "VITRINE |"},
+                       "produtos": [{"asin": "BASIN1", "skus": ["SKU-V1", "SKU-V2"]}]}, f)
+        cob = r.cobertura_do_vitrine("amazon02", arq)
+        self.assertEqual((cob["skus"], cob["asins"]), ({"SKU-V1", "SKU-V2"}, {"BASIN1"}))
+        # outra conta ou arquivo ausente: sem cobertura (nada a excluir por SKU)
+        self.assertEqual(r.cobertura_do_vitrine("amazon01", arq)["skus"], set())
+        self.assertEqual(r.cobertura_do_vitrine("amazon02", os.path.join(d, "nao_existe.json"))["skus"], set())
+        # campanha geral que anuncia um SKU do Vitrine entra na exclusão; a que não anuncia, não
+        cobertas = r.campanhas_cobertas({"10": {"skus": {"SKU-V1", "OUTRO"}, "asins": set()},
+                                         "11": {"skus": {"OUTRO"}, "asins": set()},
+                                         "12": {"skus": set(), "asins": {"BASIN1"}}}, cob)
+        self.assertEqual(cobertas, {"10", "12"})
+        m = dict(M, campanhas={"prefixos": [""], "ids_extra": [], "excluir_ids": sorted(cobertas)})
+        self.assertFalse(r.campanha_do_mandato(m, "Geral Auto", "10"))
+        with self.assertRaises(r.ErroCerca): r.checar_acao(m, self.acao(campanha="Geral Auto", campanha_id="10"))
+        self.assertTrue(r.checar_acao(m, self.acao(campanha="Outra", campanha_id="11")))
+
     def test_tipos_proibidos(self):
         for tipo in ("subir_lance", "ligar_campanha", "criar_campanha", "mudar_preco", "aumentar_orcamento"):
             with self.assertRaises(r.ErroCerca): r.checar_acao(M, self.acao(tipo=tipo))
