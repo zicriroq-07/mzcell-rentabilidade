@@ -188,3 +188,8 @@ agentes/vitrine/mandato.json
 agentes/vitrine/dados/
 agentes/vitrine/PARAR
 amazon_fba_base_sku.json
+
+# Agente Ads (Amazon): mandato, dados, diário e freio - local, nunca commitar
+agentes/ads/mandato.json
+agentes/ads/dados/
+agentes/ads/PARAR

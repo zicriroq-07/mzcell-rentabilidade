@@ -1,0 +1,120 @@
+{
+  "conta": "amazon01",
+  "janela": {
+    "inicio": "2026-12-02",
+    "fim": "2026-12-26"
+  },
+  "campanhas": {
+    "prefixos": [
+      "Natal ",
+      "Arvore "
+    ],
+    "ids_extra": []
+  },
+  "margem_min_pct": 10,
+  "limite_global_dia": 200,
+  "modelo": {
+    "principal_pct": 0.7275,
+    "tarifas_pct": 0.145,
+    "imposto_pct": 0.115
+  },
+  "skus": {
+    "ARV1000G-DEC-DR": {
+      "canal": "DBA",
+      "tam": "2,10",
+      "frete": 59.95
+    },
+    "ARV1200G-DEC-VM": {
+      "canal": "DBA",
+      "tam": "2,10",
+      "frete": 59.95
+    },
+    "ARV600G-DEC-DOUR": {
+      "canal": "DBA",
+      "tam": "1,80",
+      "frete": 50.0
+    },
+    "ARV600G-DEC-VERM": {
+      "canal": "DBA",
+      "tam": "1,80",
+      "frete": 50.0
+    },
+    "ARV1200G-DR-FBA": {
+      "canal": "FBA",
+      "tam": "2,10",
+      "frete": 6.0
+    },
+    "ARV600G-DR-FBA": {
+      "canal": "FBA",
+      "tam": "1,80",
+      "frete": 6.0
+    },
+    "ARV600G-VM-FBA": {
+      "canal": "FBA",
+      "tam": "1,80",
+      "frete": 6.0
+    }
+  },
+  "regras": {
+    "negativar": {
+      "janela_dias": 7,
+      "min_cliques": 8,
+      "min_gasto": 5.0,
+      "max_por_rodada": 60
+    },
+    "pausar_alvo": {
+      "min_gasto": 25.0,
+      "min_cliques": 20,
+      "max_por_rodada": 10
+    },
+    "baixar_lance": {
+      "acima_do_teto_x": 1.5,
+      "min_cliques": 15,
+      "reducao_pct": 25,
+      "lance_minimo": 0.3,
+      "max_por_rodada": 20
+    }
+  },
+  "tamanhos_proibidos": {
+    "2,10": [
+      "1,80",
+      "1 80",
+      "180 cm",
+      "180cm",
+      "1,50",
+      "1 50",
+      "150 cm",
+      "150cm",
+      "2,40",
+      "2 40",
+      "240 cm",
+      "240cm",
+      "1,20",
+      "1,60"
+    ],
+    "1,80": [
+      "2,10",
+      "2 10",
+      "210 cm",
+      "210cm",
+      "2,40",
+      "2 40",
+      "240 cm",
+      "240cm",
+      "1,50",
+      "1 50",
+      "150 cm",
+      "150cm",
+      "1,20",
+      "1,60"
+    ]
+  },
+  "protegidos": [
+    "arvore de natal",
+    "arvore de natal 2 10",
+    "arvore de natal com led embutida"
+  ],
+  "email_destinatarios": [
+    "voce@exemplo.com.br"
+  ]
+}
