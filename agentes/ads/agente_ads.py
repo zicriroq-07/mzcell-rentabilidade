@@ -175,6 +175,42 @@ def _enviar(m, assunto, texto):
         return False
 
 
+def resumo_curto(m, acoes, resultados, alertas, simulado):
+    """Texto curto para o Telegram (o relatório completo vai por e-mail)."""
+    from collections import Counter
+    nomes = {"negativar": "negativas", "baixar_lance": "lances baixados", "pausar_alvo": "alvos pausados"}
+    n_ok = sum(1 for r in resultados if r.get("ok"))
+    L = [f"Agente Ads {m['conta']} ({'simulação' if simulado else 'aplicado'}): {len(acoes)} ação(ões), {n_ok} ok."]
+    por = Counter(a["tipo"] for a in acoes)
+    if por:
+        L.append(", ".join(f"{n} {nomes.get(t, t)}" for t, n in por.items()))
+    if alertas:
+        L.append("Alertas:")
+        L += [f"- {a[:170]}" for a in alertas[:4]]
+        if len(alertas) > 4:
+            L.append(f"(+{len(alertas) - 4} alerta(s) no e-mail)")
+    L.append("Relatório completo no e-mail.")
+    return chr(10).join(L)
+
+
+def _telegram(m, texto):
+    """Resumo pelo Telegram (módulo mz_telegram, perfil ops). Só envia se o mandato tiver telegram.ativo; falha nunca derruba a rodada."""
+    import subprocess
+    cfg = m.get("telegram") or {}
+    if not cfg.get("ativo"):
+        return False
+    pasta = cfg.get("dir") or os.path.join(os.path.expanduser("~"), "mz_telegram")
+    py, cli = os.path.join(pasta, "venv", "Scripts", "python.exe"), os.path.join(pasta, "enviar_cli.py")
+    try:
+        r = subprocess.run([py, cli, "--perfil", cfg.get("perfil", "ops")], input=texto, text=True, encoding="utf-8",
+                           capture_output=True, timeout=60, cwd=pasta)
+        print("telegram:", (r.stdout or r.stderr).strip()[:120])
+        return r.returncode == 0
+    except Exception as e:   # noqa: BLE001
+        print("telegram não enviado:", type(e).__name__, str(e)[:100])
+        return False
+
+
 def _estado():
     try:
         with open(os.path.join(regras.DADOS, "estado.json"), encoding="utf-8") as f:
@@ -258,6 +294,7 @@ def rodar(confirmar=False, enviar=True, dias=None, brutos=None, periodo=None, m=
                        "erros": sum(1 for r in resultados if not r.get("ok")), "alertas": len(L["alertas"])}, f)
         if enviar:
             _enviar(m, f"Agente Ads {m['conta']}: {len(L['acoes'])} ação(ões), {len(L['alertas'])} alerta(s)", texto)
+            _telegram(m, resumo_curto(m, L["acoes"], resultados, L["alertas"], False))
     return L["acoes"], resultados
 
 

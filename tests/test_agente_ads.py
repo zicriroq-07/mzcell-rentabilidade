@@ -405,6 +405,40 @@ class Pedidos(unittest.TestCase):
         self.assertIn("keywordId", self.p.SPECS["alvos"][2])
 
 
+class ResumoTelegram(unittest.TestCase):
+    def setUp(self):
+        from agentes.ads import agente_ads
+        self.ag = agente_ads
+
+    def test_resumo_curto_conta_acoes_e_limita_alertas(self):
+        acoes = [{"tipo": "negativar"}] * 3 + [{"tipo": "baixar_lance"}]
+        res = [{"ok": True}] * 3 + [{"ok": False}]
+        alertas = [f"alerta {i}" for i in range(6)]
+        t = self.ag.resumo_curto({"conta": "amazon01"}, acoes, res, alertas, False)
+        self.assertIn("4 ação(ões), 3 ok", t)
+        self.assertIn("3 negativas", t)
+        self.assertIn("1 lances baixados", t)
+        self.assertIn("alerta 3", t)
+        self.assertNotIn("alerta 4", t)                       # só os 4 primeiros
+        self.assertIn("+2 alerta(s) no e-mail", t)
+        self.assertIn("Relatório completo no e-mail", t)
+
+    def test_telegram_desligado_por_padrao_nao_executa_nada(self):
+        import subprocess
+        chamou = []
+        orig = subprocess.run
+        subprocess.run = lambda *a, **k: chamou.append(1)
+        try:
+            self.assertFalse(self.ag._telegram({}, "oi"))
+            self.assertFalse(self.ag._telegram({"telegram": {"ativo": False}}, "oi"))
+        finally:
+            subprocess.run = orig
+        self.assertEqual(chamou, [])
+
+    def test_falha_do_telegram_nao_derruba_a_rodada(self):
+        self.assertFalse(self.ag._telegram({"telegram": {"ativo": True, "dir": "/pasta/que/nao/existe"}}, "oi"))
+
+
 class Destinatarios(unittest.TestCase):
     """O e-mail do agente vai SÓ para quem o mandato lista (nunca para a lista de outro agente)."""
     def setUp(self):

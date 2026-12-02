@@ -69,5 +69,10 @@
   ],
   "fase": {
     "lancamento_dias": 30
+  },
+  "telegram": {
+    "ativo": false,
+    "perfil": "ops",
+    "dir": "(pasta do modulo mz_telegram; padrao ~/mz_telegram)"
   }
 }
