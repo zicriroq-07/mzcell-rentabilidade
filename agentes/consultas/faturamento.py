@@ -135,37 +135,74 @@ def shopee(ini, fim):
 
 
 # ---------------------------------------------------------------- relatório
+def seta(atual, base):
+    """▲ subiu, ▼ desceu, ▬ estável (menos de 1%), com a variação em %. Sem base para comparar, não mostra nada."""
+    if base is None:
+        return ""
+    if base <= 0:
+        return " ▲ novo" if atual > 0 else ""
+    pct = (atual - base) / base * 100
+    if abs(pct) < 1:
+        return " ▬ estável"
+    return f" {'▲' if pct > 0 else '▼'} {pct:+.1f}%".replace(".", ",")
+
+
+def valor_base(modo, fn, ini, fim):
+    """Base de comparação: '7d' = os 7 dias anteriores; 'hoje' = média dos 7 dias anteriores NO MESMO HORÁRIO (00:00 até a hora atual)."""
+    dia = timedelta(days=1)
+    if modo == "7d":
+        return fn(ini - 7 * dia, ini)[0]
+    return sum(fn(ini - k * dia, fim - k * dia)[0] for k in range(1, 8)) / 7
+
+
 def coletar(modo, agora=None):
+    from concurrent.futures import ThreadPoolExecutor
     ini, fim, desc = janela(modo, agora)
-    fontes = [(c, "Mercado Livre", lambda c=c: meli(c, ini, fim)) for c in CONTAS_ML]
-    fontes += [(c, "Amazon", lambda c=c: amazon(c, ini, fim)) for c in CONTAS_AMAZON]
-    fontes += [("shopee", "Shopee", lambda: shopee(ini, fim))]
-    saida = []
-    for chave, grupo, fn in fontes:
+    fontes = [(c, "Mercado Livre", lambda i, f, c=c: meli(c, i, f)) for c in CONTAS_ML]
+    fontes += [(c, "Amazon", lambda i, f, c=c: amazon(c, i, f)) for c in CONTAS_AMAZON]
+    fontes += [("shopee", "Shopee", lambda i, f: shopee(i, f))]
+
+    def uma(fonte):
+        chave, grupo, fn = fonte
         try:
-            saida.append((chave, grupo, fn(), None))
+            atual = fn(ini, fim)
         except Exception as e:   # noqa: BLE001 — uma fonte fora do ar não derruba as outras
-            saida.append((chave, grupo, None, f"{type(e).__name__}: {str(e)[:80]}"))
-    return desc, saida
+            return (chave, grupo, None, f"{type(e).__name__}: {str(e)[:80]}", None)
+        try:
+            base = valor_base(modo, fn, ini, fim)
+        except Exception:   # noqa: BLE001 — sem base: mostra o valor, só não mostra a seta
+            base = None
+        return (chave, grupo, atual, None, base)
+
+    with ThreadPoolExecutor(max_workers=5) as ex:           # cada conta/marketplace tem o seu limite de chamadas
+        return desc, list(ex.map(uma, fontes))
 
 
 def formatar(modo, desc, resultados):
     titulo = "💰 Faturamento" if modo == "7d" else "🛒 Vendas até agora"
     L = [f"{titulo} — {desc}", "bruto, pedidos pagos (sem tirar tarifa, frete e devolução)", ""]
-    total = 0.0
+    total = total_base = 0.0
+    total_tem_base = True
     for grupo in ("Mercado Livre", "Amazon", "Shopee"):
         itens = [r for r in resultados if r[1] == grupo]
         ok = [r for r in itens if r[2]]
         sub = sum(r[2][0] for r in ok)
         total += sub
         ped = sum(r[2][1] for r in ok)
-        L.append(f"{grupo}: {brl(sub)} ({ped} pedidos)" if ok else f"{grupo}: indisponível")
+        com_base = bool(ok) and all(r[4] is not None for r in ok)
+        if ok:
+            total_base += sum(r[4] for r in ok if r[4] is not None)
+            total_tem_base = total_tem_base and com_base
+        sb = seta(sub, sum(r[4] for r in ok)) if com_base else ""
+        L.append(f"{grupo}: {brl(sub)} ({ped} pedidos){sb}" if ok else f"{grupo}: indisponível")
         if grupo != "Shopee":
-            for chave, _, val, erro in itens:
-                L.append(f"   {NOMES.get(chave, chave)}: " + (f"{brl(val[0])} ({val[1]} ped.)" if val else f"indisponível ({erro})"))
+            for chave, _, val, erro, base in itens:
+                L.append(f"   {NOMES.get(chave, chave)}: " + (f"{brl(val[0])} ({val[1]} ped.){seta(val[0], base)}" if val else f"indisponível ({erro})"))
         elif itens and itens[0][3]:
             L.append(f"   indisponível ({itens[0][3]})")
-    L += ["Magalu: sem integração de vendas (não incluído)", "", f"TOTAL (sem Magalu): {brl(total)}"]
+    L += ["Magalu: sem integração de vendas (não incluído)", "",
+          f"TOTAL (sem Magalu): {brl(total)}{seta(total, total_base) if total_tem_base else ''}"]
+    L.append("▲▼ = contra os 7 dias anteriores" if modo == "7d" else "▲▼ = contra a média dos últimos 7 dias, no mesmo horário")
     falhas = [r for r in resultados if r[3]]
     if falhas:
         L.append(f"⚠️ {len(falhas)} fonte(s) indisponível(is): o total está incompleto.")

@@ -35,14 +35,49 @@ class Faturamento(unittest.TestCase):
         self.assertEqual(faturamento.brl(1234567.8), "R$ 1.234.567,80")
 
     def test_fonte_fora_do_ar_nao_derruba_o_total_e_avisa(self):
-        res = [("meli01", "Mercado Livre", (1000.0, 10, 12), None), ("amazon01", "Amazon", (200.0, 2, 2), None),
-               ("shopee", "Shopee", None, "ErroShopee: sem autorização")]
+        res = [("meli01", "Mercado Livre", (1000.0, 10, 12), None, 800.0), ("amazon01", "Amazon", (200.0, 2, 2), None, 250.0),
+               ("shopee", "Shopee", None, "ErroShopee: sem autorização", None)]
         txt = faturamento.formatar("7d", "25/11 a 01/12", res)
-        self.assertIn("Mercado Livre: R$ 1.000,00 (10 pedidos)", txt)
+        self.assertIn("Mercado Livre: R$ 1.000,00 (10 pedidos) ▲ +25,0%", txt)
+        self.assertIn("Amazon: R$ 200,00 (2 pedidos) ▼ -20,0%", txt)
         self.assertIn("Shopee: indisponível", txt)
-        self.assertIn("TOTAL (sem Magalu): R$ 1.200,00", txt)
+        self.assertIn("TOTAL (sem Magalu): R$ 1.200,00 ▲ +14,3%", txt)
+        self.assertIn("▲▼ = contra os 7 dias anteriores", txt)
         self.assertIn("1 fonte(s) indisponível(is): o total está incompleto", txt)
         self.assertIn("Magalu: sem integração", txt)
+
+    def test_seta(self):
+        self.assertEqual(faturamento.seta(110, 100), " ▲ +10,0%")
+        self.assertEqual(faturamento.seta(90, 100), " ▼ -10,0%")
+        self.assertEqual(faturamento.seta(100.5, 100), " ▬ estável")
+        self.assertEqual(faturamento.seta(50, 0), " ▲ novo")
+        self.assertEqual(faturamento.seta(50, None), "")
+
+    def test_base_7d_e_a_semana_anterior(self):
+        ini = datetime(2026, 11, 25, tzinfo=BRT)
+        fim = datetime(2026, 12, 2, tzinfo=BRT)
+        chamadas = []
+        fn = lambda i, f: chamadas.append((i, f)) or (700.0, 1, 1)   # noqa: E731
+        self.assertEqual(faturamento.valor_base("7d", fn, ini, fim), 700.0)
+        self.assertEqual(chamadas, [(datetime(2026, 11, 18, tzinfo=BRT), ini)])
+
+    def test_base_de_hoje_e_a_media_dos_7_dias_no_mesmo_horario(self):
+        ini = datetime(2026, 12, 2, 0, 0, tzinfo=BRT)
+        fim = datetime(2026, 12, 2, 16, 13, tzinfo=BRT)
+        janelas = []
+        def fn(i, f):
+            janelas.append((i, f))
+            return (100.0 * len(janelas), 1, 1)                  # 100, 200, ... 700 -> média 400
+        self.assertEqual(faturamento.valor_base("hoje", fn, ini, fim), 400.0)
+        self.assertEqual(len(janelas), 7)
+        self.assertEqual((janelas[0][0].day, janelas[0][1].hour, janelas[0][1].minute), (1, 16, 13))   # ontem 00:00 a 16:13
+        self.assertEqual(janelas[6][0].day, 25)
+
+    def test_sem_base_mostra_valor_sem_seta(self):
+        res = [("meli01", "Mercado Livre", (1000.0, 10, 12), None, None)]
+        txt = faturamento.formatar("hoje", "hoje 02/12 até 16:13", res)
+        self.assertIn("Mercado Livre: R$ 1.000,00 (10 pedidos)\n", txt)
+        self.assertIn("no mesmo horário", txt)
 
     def test_modulo_so_le_nunca_escreve_em_plataforma(self):
         with open(faturamento.__file__, encoding="utf-8") as f:
