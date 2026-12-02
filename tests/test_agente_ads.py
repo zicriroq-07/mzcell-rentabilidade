@@ -125,6 +125,16 @@ class Cerca(unittest.TestCase):
         with self.assertRaises(r.ErroCerca): r.checar_acao(m, self.acao(campanha="Geral Auto", campanha_id="10"))
         self.assertTrue(r.checar_acao(m, self.acao(campanha="Outra", campanha_id="11")))
 
+    def test_fruteira_pausada_na_campanha_geral_nao_exclui_a_campanha(self):
+        from agentes.ads import coleta
+        cob = {"skus": {"SKU-V1"}, "asins": set(), "prefixo": "VITRINE |"}
+        produtos = [{"campaignId": 1, "sku": "SKU-V1", "state": "PAUSED"}, {"campaignId": 1, "sku": "OUTRO", "state": "ENABLED"},      # geral: fruteira pausada
+                    {"campaignId": 2, "sku": "SKU-V1", "state": "ENABLED"},                                                          # fruteira ATIVA
+                    {"campaignId": 3, "sku": "SKU-V1", "state": "ARCHIVED"}]                                                         # arquivada
+        ativos = coleta.agrupar_skus_ativos(produtos)
+        self.assertEqual(r.campanhas_cobertas(ativos, cob), {"2"})        # só a campanha com a fruteira ATIVA fica de fora
+        self.assertNotIn("3", ativos)
+
     def test_tipos_proibidos(self):
         for tipo in ("subir_lance", "ligar_campanha", "criar_campanha", "mudar_preco", "aumentar_orcamento"):
             with self.assertRaises(r.ErroCerca): r.checar_acao(M, self.acao(tipo=tipo))

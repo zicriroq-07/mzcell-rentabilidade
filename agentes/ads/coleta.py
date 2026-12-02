@@ -67,17 +67,25 @@ def skus_por_campanha(m, ids):
     return out
 
 
-def skus_todos(m, ids):
-    """{campaignId: {'skus': set, 'asins': set}} com TODOS os anúncios de cada campanha (não só o primeiro)."""
-    f = {"campaignIdFilter": {"include": [str(i) for i in ids]}}
+def agrupar_skus_ativos(produtos):
+    """{campaignId: {'skus': set, 'asins': set}} só com anúncios ATIVOS. Anúncio pausado/arquivado não anuncia nada:
+    uma campanha geral com a fruteira pausada não está 'cobrindo' a fruteira, então o Agente Ads pode trabalhá-la."""
     out = {}
-    for p in ads.listar(m["conta"], ads.CT["productAd"], "productAds", f):
+    for p in produtos:
+        if p.get("state") != "ENABLED":
+            continue
         d = out.setdefault(str(p["campaignId"]), {"skus": set(), "asins": set()})
         if p.get("sku"):
             d["skus"].add(p["sku"])
         if p.get("asin"):
             d["asins"].add(p["asin"])
     return out
+
+
+def skus_todos(m, ids):
+    """Anúncios ATIVOS de cada campanha (todos, não só o primeiro)."""
+    f = {"campaignIdFilter": {"include": [str(i) for i in ids]}}
+    return agrupar_skus_ativos(ads.listar(m["conta"], ads.CT["productAd"], "productAds", f))
 
 
 def _listar_direto(m, caminho, tipo, chave, ids):
