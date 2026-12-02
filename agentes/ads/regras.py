@@ -1,5 +1,5 @@
 """Agente Ads (Amazon): regras PURAS, sem rede. A cerca (checar_*) decide o que o agente pode fazer sozinho.
-Autorizado pelo Zicri (02/12/2026): negativar termos que não convertem e otimizar campanhas atuais.
+Autorizado pelo dono da conta (02/12/2026): negativar termos que não convertem e otimizar campanhas atuais.
 NUNCA sozinho: subir lance/orçamento, ligar campanha pausada, criar campanha, mexer em preço/promoção/cupom."""
 import json
 import os
@@ -87,7 +87,7 @@ def campanha_do_mandato(m, nome, cid=None):
 
 def checar_geral(m, hoje=None, parar=PARAR):
     if os.path.exists(parar):
-        raise ErroCerca("arquivo PARAR presente: o Zicri mandou o agente parar")
+        raise ErroCerca("arquivo PARAR presente: o dono mandou o agente parar")
     hoje = hoje or date.today()
     j = m["janela"]
     if not (date.fromisoformat(j["inicio"]) <= hoje <= date.fromisoformat(j["fim"])):

@@ -16,6 +16,18 @@ REG_BAIXA = {"acima_do_teto_x": 1.5, "min_cliques": 15, "reducao_pct": 25, "lanc
 PROIB = {"2,10": ["1,80", "1 80", "180 cm", "1,50", "2,40"], "1,80": ["2,10", "2 10", "210 cm"]}
 
 
+MANDATO_TESTE = {   # mandato de teste, genérico: nada da operação real
+    "conta": "amazon01", "janela": {"inicio": "2026-01-01", "fim": "2026-12-31"},
+    "campanhas": {"prefixos": [""], "ids_extra": []}, "margem_min_pct": 10, "limite_global_dia": 200, "teto_acos_padrao": 25.0,
+    "modelo": MOD,
+    "skus": {"SKU-A": {"canal": "DBA", "tam": "2,10", "frete": 59.95}, "SKU-B": {"canal": "DBA", "tam": "1,80", "frete": 50.0}},
+    "regras": {"negativar": {"janela_dias": 7, "min_cliques": 8, "min_gasto": 5.0, "max_por_rodada": 60},
+               "pausar_alvo": {"min_gasto": 25.0, "min_cliques": 20, "max_por_rodada": 10},
+               "baixar_lance": {"acima_do_teto_x": 1.5, "min_cliques": 15, "reducao_pct": 25, "lance_minimo": 0.30, "max_por_rodada": 20}},
+    "tamanhos_proibidos": PROIB, "protegidos": [], "pendencias": [], "email_destinatarios": ["voce@exemplo.com.br"],
+}
+
+
 class Margem(unittest.TestCase):
     def test_bate_com_o_dre_real(self):
         # FBA 2,10 a 715,90: DRE real 11-12%; 1,80 FBA a 459,90: DRE real 1-4%
@@ -114,14 +126,14 @@ class Cerca(unittest.TestCase):
 class Planejar(unittest.TestCase):
     """Decisão completa com dados sintéticos que reproduzem o caso real de 01/12 (automática 2,10 dourada DBA)."""
     def setUp(self):
-        import json
+        import copy
         from agentes.ads import agente_ads as ag
         self.ag = ag
-        self.m = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agentes", "ads", "mandato.exemplo.json"), encoding="utf-8"))
-        self.info = {"1": {"nome": "Arvore 2,10 Dourada DBA Automatica", "state": "ENABLED", "orcamento": 30.0},
-                     "2": {"nome": "Natal DBA 2,10 Vermelha KW", "state": "PAUSED", "orcamento": 20.0}}
-        self.sku = {"1": "ARV1000G-DEC-DR", "2": "ARV1200G-DEC-VM"}
-        self.econ = {"ARV1000G-DEC-DR": {"acos_teto": 0.0}, "ARV1200G-DEC-VM": {"acos_teto": 0.0}}
+        self.m = copy.deepcopy(MANDATO_TESTE)
+        self.info = {"1": {"nome": "Produto A Automatica", "state": "ENABLED", "orcamento": 30.0},
+                     "2": {"nome": "Produto B Palavra-chave", "state": "PAUSED", "orcamento": 20.0}}
+        self.sku = {"1": "SKU-A", "2": "SKU-B"}
+        self.econ = {"SKU-A": {"acos_teto": 0.0}, "SKU-B": {"acos_teto": 0.0}}
         self.lances = {"keywords": {"k1": {"bid": 1.0, "state": "ENABLED", "grupo": "g1"}},
                        "targets": {"t1": {"bid": None, "state": "ENABLED", "grupo": "g1"}, "t2": {"bid": 0.8, "state": "PAUSED", "grupo": "g1"}},
                        "grupos": {"g1": 0.80}}

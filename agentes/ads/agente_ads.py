@@ -1,5 +1,5 @@
 """Agente Ads (Amazon 1). Uma rodada = coleta (só leitura) -> análise -> ações DENTRO DA CERCA -> relatório por e-mail.
-Roda por script, sem IA (custo zero de modelo). Autorizado pelo Zicri em 02/12/2026.
+Roda por script, sem IA (custo zero de modelo). Autorizado pelo dono da conta em 02/12/2026.
 
   python -m agentes.ads.agente_ads rodar [--confirmar] [--sem-email] [--dias 7]
   python -m agentes.ads.agente_ads leitura [amazon01] [amazon02] [--dias 14] [--sem-email]   (leitura geral, nunca grava)
@@ -127,8 +127,7 @@ def montar_relatorio(m, de, ate, resumo, acoes, resultados, alertas, simulado, e
     if not acoes:
         L.append("Nenhuma ação necessária nesta rodada.")
     L += ["", "PRECISA DE VOCÊ (o agente não faz sozinho)",
-          "- Subir preços e ligar as campanhas 'Natal ...' (hoje pausadas) ou aceitar margem menor no resto do estoque.",
-          "- Conferir o limite global de Sponsored Products no Seller Central.", "",
+          *[f"- {p}" for p in m.get("pendencias", [])], "",
           "Próxima rodada em 2 dias. Para parar o agente: criar o arquivo agentes\\ads\\PARAR."]
     return "\n".join(L)
 
@@ -205,9 +204,9 @@ def _levantar(m, dias, brutos=None, periodo=None):
             "resumo": resumo, "alertas": alertas, "est": est, "converteram": converteram}
 
 
-def rodar(confirmar=False, enviar=True, dias=None, brutos=None, periodo=None):
+def rodar(confirmar=False, enviar=True, dias=None, brutos=None, periodo=None, m=None):
     from agentes.ads import acoes as escrita
-    m = regras.carregar_mandato()
+    m = m or regras.carregar_mandato()
     regras.checar_geral(m)
     L = _levantar(m, dias or m["regras"]["negativar"]["janela_dias"], brutos, periodo)
     resultados = [escrita.aplicar(m, a, confirmar) for a in L["acoes"]]
@@ -223,15 +222,17 @@ def rodar(confirmar=False, enviar=True, dias=None, brutos=None, periodo=None):
             json.dump({"quando": datetime.now().isoformat(timespec="seconds"), "acoes": len(L["acoes"]),
                        "erros": sum(1 for r in resultados if not r.get("ok")), "alertas": len(L["alertas"])}, f)
         if enviar:
-            _enviar(m, f"Agente Ads Amazon 1: {len(L['acoes'])} ação(ões), {len(L['alertas'])} alerta(s)", texto)
+            _enviar(m, f"Agente Ads {m['conta']}: {len(L['acoes'])} ação(ões), {len(L['alertas'])} alerta(s)", texto)
     return L["acoes"], resultados
 
 
 def _mandato(modo, conta):
-    """'rodada' = mandato de Natal (pode agir); 'leitura' = todas as campanhas da conta, só diagnóstico."""
+    """'rodada' = o mandato do agente (pode agir dentro da cerca; hoje a conta toda, exceto campanhas do Vitrine); 'leitura' = todas as campanhas da conta, só diagnóstico."""
     base = regras.carregar_mandato()
     if modo == "rodada":
         return base
+    # 'leitura' = só diagnóstico; 'geral' = a conta toda COM ações (mesma cerca: só negativar, baixar lance e pausar alvo;
+    # nunca em campanha VITRINE). Fora das árvores o teto de ACoS é o padrão (25%), pois não há custo/preço cadastrado.
     m = dict(base, conta=conta, campanhas={"prefixos": [""], "ids_extra": []}, teto_acos_padrao=25.0, limite_global_dia=None)
     if conta != base["conta"]:
         m["skus"] = {}
@@ -243,7 +244,7 @@ def leitura(conta, dias=14, enviar=True, brutos=None, periodo=None):
     m = _mandato("leitura", conta)
     L = _levantar(m, dias, brutos, periodo)
     texto = montar_relatorio(m, L["de"], L["ate"], L["resumo"], L["acoes"], [{"ok": True}] * len(L["acoes"]), L["alertas"], True, L["econ"])
-    texto = texto.split(chr(10) + "PRECISA DE VOCÊ")[0].rstrip()   # os pedidos de decisão são só da rodada de Natal
+    texto = texto.split(chr(10) + "PRECISA DE VOCÊ")[0].rstrip()   # os pedidos de decisão (pendencias do mandato) são só da rodada
     ruins =sorted([t for t in L["termos"] if t["pedidos"] == 0 and t["cliques"] >= 3], key=lambda t: -t["gasto"])[:10]
     total = sum(c["gasto"] for c in L["camps"].values())
     sem_venda = sum(c["gasto"] for c in L["camps"].values() if c["pedidos"] == 0)
@@ -266,7 +267,11 @@ def leitura(conta, dias=14, enviar=True, brutos=None, periodo=None):
 
 
 def _contas(modo, contas):
-    return contas or ([regras.carregar_mandato()["conta"]] if modo == "rodada" else ["amazon01", "amazon02"])
+    if contas:
+        return contas
+    if modo == "geral":
+        return ["amazon01"]          # ações na conta toda só na Amazon 1 (a Amazon 2 tem o Vitrine e fica só em leitura)
+    return [regras.carregar_mandato()["conta"]] if modo == "rodada" else ["amazon01", "amazon02"]
 
 
 def solicitar(modo="rodada", contas=None, dias=None):
@@ -317,8 +322,8 @@ def interpretar(modo="rodada", contas=None, confirmar=False, enviar=True):
             continue
         brutos, periodo = pedidos.baixar(lote), tuple(lote["periodo"])
         dias = (date.fromisoformat(periodo[1]) - date.fromisoformat(periodo[0])).days + 1
-        if modo == "rodada":
-            rodar(confirmar, enviar, dias, brutos, periodo)
+        if modo in ("rodada", "geral"):
+            rodar(confirmar, enviar, dias, brutos, periodo, m=m)
         else:
             leitura(conta, dias, enviar, brutos, periodo)
         pedidos.consumir(lote)
@@ -340,7 +345,7 @@ if __name__ == "__main__":
     if a[:1] == ["status"]:
         status()
     elif a[:1] in (["solicitar"], ["interpretar"]):
-        modo = next((x for x in a[1:] if x in ("rodada", "leitura")), "rodada")
+        modo = next((x for x in a[1:] if x in ("rodada", "leitura", "geral")), "rodada")
         contas = [x for x in a[1:] if x.startswith("amazon")] or None
         if a[0] == "solicitar":
             solicitar(modo, contas, int(a[a.index("--dias") + 1]) if "--dias" in a else None)
