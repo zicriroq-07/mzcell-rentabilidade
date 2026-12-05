@@ -294,4 +294,4 @@ def vendas_asin(conta_id: str, asin: str, rede: str = None) -> dict:
 
     return {"asin": asin, "conta": conta_id, "rede": rede or "todas",
             **calculos.velocidade(buckets, fim.date(),
-                                  par.get("peso_7d", 0.40), par.get("peso_30d", 0.60))}
+                                  par.get("peso_7d", 0.60), par.get("peso_30d", 0.40))}

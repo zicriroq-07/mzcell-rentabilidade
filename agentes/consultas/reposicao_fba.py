@@ -1,7 +1,7 @@
 """Reposição FBA para o Telegram (SOMENTE LEITURA): SKU FBA e quantidade sugerida.
   python -m agentes.consultas.reposicao_fba [amazon01] [--meta 30]
 Regra (a do módulo marketplaces.amazon.reposicao): velocidade por ASIN = vendas dos últimos 30 dias ponderadas com os últimos 7
-(7d x 40% + 30d x 60%, FBA + DBA, dias fechados de Brasília); sugestão = meta em dias x velocidade - (disponível + a caminho),
+(7d x 60% + 30d x 40%, FBA + DBA, dias fechados de Brasília); sugestão = meta em dias x velocidade - (disponível + a caminho),
 arredondada para cima. Só lista quem precisa repor, do mais urgente ao menos."""
 import os
 import sys
@@ -24,7 +24,7 @@ def _sku_principal(item):
 def formatar(r, limite=60):
     itens = [i for i in r["itens"] if i["sugestao"] > 0]
     L = [f"📦 Reposição FBA — {NOME.get(r['conta'], r['conta'])} — meta {r['meta_dias']:g} dias",
-         "venda = 7d×40% + 30d×60% (FBA+DBA) | já conta o que está a caminho", ""]
+         "venda = 7d×60% + 30d×40% (FBA+DBA) | já conta o que está a caminho", ""]
     if not itens:
         return "\n".join(L + ["Nada a repor: todos os ASINs com cobertura acima da meta."])
     for i in itens[:limite]:

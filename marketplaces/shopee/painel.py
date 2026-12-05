@@ -25,7 +25,7 @@ DB = os.path.join(lojas.BASE_DIR, "shopee.db")
 BRT = timezone(timedelta(hours=-3))
 DIA = 86400
 META_DIAS = 20
-PESO_7D, PESO_30D = 0.6, 0.4        # Shopee: 60% das vendas de 7 dias + 40% das de 30 (o Meli usa o inverso)
+PESO_7D, PESO_30D = 0.6, 0.4        # Shopee: 60% das vendas de 7 dias + 40% das de 30 (mesma regra em todos os canais)
 JANELA_RUPTURA = 120                # sem venda nos últimos 7 dias: média de 120 dias para saber se o estoque estava rompido
 FINAIS = {"COMPLETED", "CANCELLED"}
 # cobranças do vendedor no escrow além de comissão, serviço, frete, Full e campanha (nomes da API; conferir no Seller Centre)

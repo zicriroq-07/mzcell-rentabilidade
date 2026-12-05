@@ -7,7 +7,7 @@ Uso:  .\\venv\\Scripts\\python.exe -m marketplaces.amazon.reposicao amazon02 [--
 Regras:
   - Estoque válido = disponível + em trânsito (working + shipped + receiving), consolidado por ASIN
     (api.estoque_fba). O que já está a caminho NÃO é reenviado.
-  - Velocidade = 7d × 40% + 30d × 60%, por ASIN, somando FBA e DBA (orderMetrics, dias fechados de
+  - Velocidade = 7d × 60% + 30d × 40%, por ASIN, somando FBA e DBA (orderMetrics, dias fechados de
     Brasília). Mesma apuração do módulo de vendas e da conferência.
   - Meta = `meta_dias` (padrão 20, igual ao Full do ML; mude em amazon_config.json → parametros.meta_dias)
     × velocidade. Sugestão = max(0, meta − estoque válido), arredondada para cima.

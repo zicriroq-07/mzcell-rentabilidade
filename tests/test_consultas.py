@@ -98,7 +98,7 @@ class ReposicaoFba(unittest.TestCase):
         self.assertIn("C-FBA → 12 un", txt)
         self.assertNotIn("B-FBA", txt)
         self.assertIn("meta 30 dias", txt)
-        self.assertIn("7d×40% + 30d×60%", txt)
+        self.assertIn("7d×60% + 30d×40%", txt)
         self.assertIn("2 SKUs a repor, 52 unidades", txt)
         self.assertIn("ruptura agora: 1", txt)
 

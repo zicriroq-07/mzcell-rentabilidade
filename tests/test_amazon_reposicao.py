@@ -10,7 +10,7 @@ def item(disp=0, transito=0, asin="B0TESTE", sku="SKU-FBA"):
 
 
 def vel(v7=0, v30=0, venda7=0, venda30=0):
-    ponderada = round(v7 * 0.4 + v30 * 0.6, 3)
+    ponderada = round(v7 * 0.6 + v30 * 0.4, 3)
     return {"vendido_7d": venda7, "vendido_30d": venda30, "velocidade_7d": v7,
             "velocidade_30d": v30, "velocidade": ponderada}
 

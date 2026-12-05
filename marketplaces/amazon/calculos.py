@@ -70,14 +70,14 @@ def _data_do_bucket(bucket: dict):
         return None
 
 
-def velocidade(buckets: list, hoje: date, peso_7d: float = 0.40, peso_30d: float = 0.60) -> dict:
+def velocidade(buckets: list, hoje: date, peso_7d: float = 0.60, peso_30d: float = 0.40) -> dict:
     """
     Velocidade de venda a partir dos buckets diários do orderMetrics.
 
     Os 7 dias são os que começam a menos de 7 dias de `hoje`, medidos pela data do
     bucket e não pela posição na lista: se a resposta omitir dias sem venda, "os
     últimos 7 itens" cobriria uma janela maior e inflaria a velocidade.
-    Peso da Amazon (doc 04): 7d × 40% + 30d × 60%.
+    Peso (todos os canais, decisão do Zicri em 05/12/2026): 7d × 60% + 30d × 40%.
     """
     corte = hoje - timedelta(days=7)
     vendido_30d = vendido_7d = 0

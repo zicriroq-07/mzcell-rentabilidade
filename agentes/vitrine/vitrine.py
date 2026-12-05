@@ -125,7 +125,7 @@ FOLGA_DIAS = 7            # avisa quando a cobertura cai abaixo de prazo + folga
 
 def previsao_reposicao(r: dict, prazo: int = PRAZO_REPOR_DIAS, meta: int = META_COBERTURA_DIAS, folga: int = FOLGA_DIAS) -> dict:
     """Sem IA e sem rede: lê a foto do produto e diz se é hora de repor o FBA.
-    Velocidade = a MAIOR entre (a) padrão 7d 40% + 30d 60%, (b) últimos 7 dias, (c) média desde o início do Ads; com anúncio em
+    Velocidade = a MAIOR entre (a) padrão 7d 60% + 30d 40%, (b) últimos 7 dias, (c) média desde o início do Ads; com anúncio em
     arrancada o padrão subestima, e faltar estoque custa mais caro do que sobrar. Estoque = disponível + em trânsito."""
     est = r.get("estoque_fba") or {}
     total = est.get("estoque_valido")
@@ -134,7 +134,7 @@ def previsao_reposicao(r: dict, prazo: int = PRAZO_REPOR_DIAS, meta: int = META_
     total = int(total or 0)
     v, a = r.get("vendas") or {}, r.get("ads_desde_inicio") or {}
     dias_ads = len(a.get("por_dia") or {})
-    cand = {"padrão (7d 40% + 30d 60%)": float(v.get("velocidade") or 0),
+    cand = {"padrão (7d 60% + 30d 40%)": float(v.get("velocidade") or 0),
             "últimos 7 dias": float(v.get("vendido_7d") or 0) / 7,
             "média desde o início do Ads": (float(a.get("un_ads") or 0) / dias_ads) if dias_ads else 0.0}
     base = max(cand, key=cand.get)

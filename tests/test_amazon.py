@@ -114,7 +114,7 @@ class Base(unittest.TestCase):
              "asins_descontinuados": ["B0DESCONT"]}
         c.update(conta)
         with open(self.cfg_path, "w", encoding="utf-8") as f:
-            json.dump({"contas": {"amz": c}, "parametros": {"peso_7d": 0.4, "peso_30d": 0.6, "rede": ""}}, f)
+            json.dump({"contas": {"amz": c}, "parametros": {"peso_7d": 0.6, "peso_30d": 0.4, "rede": ""}}, f)
 
     def config_em_disco(self):
         with open(self.cfg_path, encoding="utf-8") as f:
@@ -162,9 +162,9 @@ class TestCalculos(unittest.TestCase):
     def test_pesos(self):
         hoje = date(2026, 10, 14)
         b = self._buckets(hoje, 30, lambda i: 7 if i <= 7 else 0)   # 49 nos últimos 7d, nada antes
-        v = calculos.velocidade(b, hoje, 0.4, 0.6)
+        v = calculos.velocidade(b, hoje, 0.6, 0.4)
         self.assertEqual(v["velocidade_7d"], 7.0)
-        self.assertAlmostEqual(v["velocidade"], 7.0 * 0.4 + (49 / 30) * 0.6, places=3)
+        self.assertAlmostEqual(v["velocidade"], 7.0 * 0.6 + (49 / 30) * 0.4, places=3)
 
 
 class TestApi(Base):

@@ -10,7 +10,7 @@ Regras (ver memória do módulo / diag_full.py):
 - Estoque considerado = available_quantity + transfer (em transferência entre CDs).
 - Vendas = unidades dos pedidos (exclui invalid, cancelled e pack_splitted), fuso -04:00 como o parser.
 - Janelas de 7, 15 e 30 dias terminando no último dia fechado (ontem).
-- Demanda = 50% média 7d + 30% média 15d + 20% média 30d; em tendência de alta (7d/30d > 1,15) usa a maior média.
+- Demanda = 60% média 7d + 40% média 30d (mesma regra de todos os canais); em tendência de alta (7d/30d > 1,15) usa a maior média.
 - Sugestão = max(0, ceil(META_DIAS × demanda − estoque considerado)).
 """
 
@@ -34,7 +34,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 B = ml_api.ML_BASE_URL
 ML_TZ = timezone(timedelta(hours=-4))  # mesmo fuso do parser_rentabilidade
 META_DIAS = 20
-PESOS = {7: 0.5, 15: 0.3, 30: 0.2}
+PESOS = {7: 0.6, 30: 0.4}
 ALTA, QUEDA = 1.15, 0.85
 STATUS_FORA = {"invalid", "cancelled"}
 SEM_MOVIMENTO = "sem_movimento"
@@ -221,7 +221,7 @@ def estoque(ml: ML, inv: str) -> dict:
 
 
 def calcular(conta: str, ate, pesos_uso: dict = None) -> list:
-    """pesos_uso: pesos por janela em dias (padrão PESOS). O módulo de compras usa {7: 0.4, 30: 0.6}."""
+    """pesos_uso: pesos por janela em dias (padrão PESOS). O módulo de compras usa {7: 0.4, 30: 0.6}, a confirmar."""
     pesos_uso = pesos_uso or PESOS
     cfg = ml_api.load_config()["contas"][conta]
     seller_id = str(cfg["seller_id"])
